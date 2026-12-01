@@ -37,7 +37,7 @@ ARG APT_SNAPSHOT=20261116T000000Z
 # needs no Ubuntu, Docker Hub or Posit server.
 ARG RUNTIME=runtime
 
-FROM rocker/r-ver:4.6.2@sha256:8739c76d2d9316698a7145b032601f1e82249fdee34670d7b4a0a40d6bacd95a AS base
+FROM rocker/r-ver:4.6.2@sha256:b344cf44c8cfb787d9e091cb88a9694fbc771e7600edaa7b545030babfc05bf3 AS base
 ARG APT_SNAPSHOT
 
 ENV DEBIAN_FRONTEND=noninteractive
