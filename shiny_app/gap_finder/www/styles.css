@@ -246,7 +246,7 @@ body {
 
 .card-title {
   font-family: 'Fraunces', serif;
-  font-size: 1.28rem;
+  font-size: 1.4rem;
   font-weight: 600;
   margin-bottom: 0.75rem;
   color: var(--text-primary);
@@ -257,7 +257,7 @@ body {
 
 .card-title .fa, .card-title .fas, .card-title .far {
   color: var(--sage);
-  font-size: 1rem;
+  font-size: 1.05rem;
 }
 
 /* ---------------------------------------------------------------------------
@@ -920,3 +920,70 @@ dl.glossary dd { margin: 0.1rem 0 0; color: var(--text-secondary); line-height: 
   color: var(--text-primary);
   margin-bottom: 0.15rem;
 }
+
+/* ---------------------------------------------------------------------------
+   "SEE HOW THE GAPS HAVE FILLED": sections closed until opened (native
+   <details>, keyboard accessible), the Overview card and the method text
+   --------------------------------------------------------------------------- */
+.gf-section {
+  background: var(--bg-card);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-lg);
+  margin-bottom: 1.25rem;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+}
+/* The header is a card title, with the app's chevron on the right (as on "About this
+   tab") instead of the browser's marker. */
+.gf-section > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 1.25rem 1.25rem 1rem;
+}
+.gf-section > summary::-webkit-details-marker { display: none; }
+.gf-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.gf-head .card-title { margin: 0; }
+.gf-chevron { color: var(--text-muted); transition: transform 0.15s ease; }
+.gf-section[open] .gf-chevron { transform: rotate(180deg); }
+.gf-section > summary:hover .card-title { text-decoration: underline; text-decoration-thickness: 1px; }
+.gf-section > summary:focus-visible {
+  outline: 3px solid var(--slate);
+  outline-offset: 2px;
+  border-radius: var(--radius-lg);
+}
+.gf-lead { color: var(--text-secondary); font-size: 1rem; margin-top: 0.3rem; }
+.gf-body { padding: 0 1.25rem 0.5rem; border-top: 1px solid var(--border-light); }
+.gf-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.25rem 1.5rem;
+  padding-top: 0.85rem;
+}
+.gf-controls .form-group, .gf-card-head .form-group { margin-bottom: 0.5rem; }
+.gf-ctl .seg-radio { margin-bottom: 0.5rem; }
+.gf-context p { margin: 0 0 0.35rem; }
+.gf-context p:last-child { margin-bottom: 0; }
+.gf-context-warn { border-left-color: var(--coral); background: var(--coral-light); }
+.gf-body .gf-card { box-shadow: none; margin-bottom: 1rem; }
+.gf-body .gf-card .gf-subtitle { font-size: 1.15rem; }
+.gf-stack { grid-template-columns: 1fr; gap: 0.6rem; margin-bottom: 0; }
+.gf-stack .stat-box { padding: 0.7rem; }
+.gf-stack .stat-value { font-size: 1.3rem; }
+/* A tile fills its grid cell, so tiles in one row are equally tall. */
+.gf-three > .shiny-html-output > .stat-box { height: 100%; }
+
+.gf-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.5rem 1.5rem;
+}
+.gf-intro { color: var(--text-secondary); line-height: 1.6; margin: 0 0 0.85rem; }
+.gf-three { grid-template-columns: repeat(3, 1fr); margin-bottom: 0.5rem; }
+@media (max-width: 768px) { .gf-three { grid-template-columns: 1fr; } }
+.gf-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 1.25rem; margin-top: 0.6rem; }
+.gf-links .filter-label { margin: 0; }
+.gf-go { font-weight: 600; }
+.gf-text p, .gf-text li { color: var(--text-secondary); line-height: 1.65; }
+.gf-text { padding-top: 0.85rem; }

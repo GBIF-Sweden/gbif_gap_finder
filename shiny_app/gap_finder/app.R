@@ -361,15 +361,15 @@ publisher_taxonomy      <- safe_get("publisher_taxonomy")
 publisher_cell_taxonomy <- safe_get("publisher_cell_taxonomy")
 
 # =============================================================================
-# GAP CLOSURE (from 14 via 11) — the "Gaps filled" tab
+# GAP CLOSURE (from 14 via 11) — the "See how the gaps have filled" sections
 # =============================================================================
-# Everything here is precomputed. The tab differences nothing at runtime; it
-# filters long tables on pair_id / resolution / key_space, and on class / order
-# for the taxonomic filter.
+# Everything here is precomputed. The sections difference nothing at runtime;
+# they filter long tables on pair_id / resolution / key_space, and on class /
+# order for the taxonomic filter.
 #
 # Key space is fixed to dyntaxa. GBIF space exists for some pairs as a
 # regression fixture and is deliberately NOT offered as a control: mixing
-# gbif-space "species newly recorded" into a tab whose every other number is
+# gbif-space "species newly recorded" into a section whose every other number is
 # Dyntaxa-space would be incoherent, and between time points keyed in different
 # GBIF backbones gbif space does not exist at all.
 closure_summary         <- safe_get("closure_summary")
@@ -393,14 +393,14 @@ closure_date <- function(x) {
                                month.name[as.integer(format(d, "%m"))], format(d, "%Y")))
 }
 
-# The tab shows unless the deployment sets GAP_FINDER_SHOW_GAPS_FILLED=false.
-# Everything else in the app works without it; hidden, the closure data in the
-# bundle is simply not shown.
+# The sections and the Overview card show unless the deployment sets
+# GAP_FINDER_SHOW_GAPS_FILLED=false. Everything else in the app works without
+# them; hidden, the closure data in the bundle is simply not shown.
 SHOW_GAPS_FILLED <- !tolower(Sys.getenv("GAP_FINDER_SHOW_GAPS_FILLED", "true")) %in%
   c("false", "0", "no")
 
-# The tab draws only from a bundle that carries the columns it reads; any other
-# bundle leaves it hidden rather than half-drawn.
+# The sections draw only from a bundle that carries the columns they read; any
+# other bundle leaves them hidden rather than half-drawn.
 closure_has_cols <- function(tbl, cols) !is.null(tbl) && all(cols %in% names(tbl))
 has_closure <- SHOW_GAPS_FILLED && isTRUE(metadata$has_closure) &&
   closure_has_cols(closure_pair_index, c("pair_id", "from_date", "to_date", "regime_boundary")) &&
@@ -422,7 +422,7 @@ closure_pair_choices <- if (has_closure) {
   setNames(closure_pair_index$pair_id, lbl)
 } else character(0)
 
-# The pair the tab opens on: the latest step built one way at both ends.
+# The pair a section opens on: the latest step built one way at both ends.
 closure_default_pair <- if (has_closure) {
   cpi <- closure_pair_index
   cpi$pair_id[order(cpi$regime_boundary, -as.numeric(as.Date(cpi$to_date)),
@@ -488,7 +488,7 @@ closure_order_choices <- function(cls) {
 }
 
 # --- labels and colours ----------------------------------------------------------
-# Kinds of source, as the tab names them.
+# Kinds of source, as the sections name them.
 CLOSURE_TYPE_LABELS <- c(total = "All sources", platform = "Reporting platforms",
                          monitoring = "Monitoring and surveys", collection = "Collections",
                          other = "Other sources")
@@ -551,7 +551,7 @@ closure_pair_flag <- function(pair, flag) {
 }
 closure_is_cross <- function(pair) closure_pair_flag(pair, "regime_boundary")
 
-# The warning marker used on every panel that a regime boundary compromises.
+# The warning marker used on every number that a regime boundary compromises.
 # Deliberately not a bare icon: an unexplained triangle is decoration. Each call
 # says what is wrong with THIS number.
 closure_warn <- function(text) {
@@ -560,7 +560,7 @@ closure_warn <- function(text) {
             style = "color: var(--coral-ink); font-weight:600; margin-left:0.25rem;", "⚠")
 }
 
-# One tile of the tab's two rows.
+# One number tile.
 closure_tile <- function(value, label, colour = "", sub = NULL, warn = NULL) {
   div(class = "stat-box",
     div(class = paste("stat-value", colour), value, warn),
@@ -579,11 +579,890 @@ closure_fmt <- function(x) if (length(x) != 1 || is.na(x)) "—" else comma(x)
 closure_pct <- function(x, d = 1) if (length(x) != 1 || is.na(x)) "—" else
   paste0(formatC(x, format = "f", digits = d), " %")
 
-# The dates of the pairs, for the tab's explanation.
+# The dates of the pairs, for the explanation on Data & sources.
 closure_dates_text <- if (has_closure) {
   paste(closure_date(sort(unique(c(closure_pair_index$from_date, closure_pair_index$to_date)))),
         collapse = ", ")
 } else ""
+
+# --- the sections ------------------------------------------------------------------
+# The closure data shows in five sections, "See how the gaps have filled", one at
+# the end of the tab its topic belongs to, each closed until it is opened and with
+# its own choice of dates. A card on the Overview gives the headline numbers and
+# links to the sections; Data & sources explains how the numbers are counted.
+GF_SECTIONS <- list(
+  spatial    = list(tab = "spatial",
+                    lead = "where species were gained or lost, and which poorly recorded cells caught up"),
+  taxonomic  = list(tab = "taxonomic",
+                    lead = "gains and losses by class and order, and the species that lost cells"),
+  threatened = list(tab = "species_of_concern", subtab = "threatened",
+                    lead = "red-listed species with records in new cells"),
+  temporal   = list(tab = "temporal",
+                    lead = "how old the records behind the new species–cell combinations are"),
+  publishers = list(tab = "publishers",
+                    lead = "which datasets the new and the gone combinations come from")
+)
+GF_METHOD_ID <- "gf-method"
+
+# The class x order groups that a tab's taxonomy filters leave, in the spelling of the
+# closure tables. The Taxonomic, Concern and Temporal tabs take their choices from
+# tax_by_order, which names groups as Dyntaxa does, like the closure tables; a blank
+# rank is "Unclassified" there and "" here. NULL when no filter is set.
+closure_tab_groups <- function(kingdom = "", phylum = "", class = "", order = "") {
+  sel <- vapply(list(kingdom, phylum, class, order),
+                function(x) if (is.null(x) || is.na(x[1])) "" else as.character(x[1]), "")
+  names(sel) <- c("kingdom", "phylum", "class", "order")
+  if (!any(nzchar(sel)) || is.null(tax_by_order)) return(NULL)
+  g <- as.data.frame(tax_by_order)
+  for (rk in names(sel)) {
+    if (nzchar(sel[[rk]]) && rk %in% names(g)) g <- g[as.character(g[[rk]]) %in% sel[[rk]], , drop = FALSE]
+  }
+  blank <- function(x) { x <- as.character(x); x[is.na(x) | x == "Unclassified"] <- ""; x }
+  deepest <- names(sel)[max(which(nzchar(sel)))]
+  label <- if (deepest == "order" && nzchar(sel[["class"]])) {
+    paste0(sel[["class"]], " / ", sel[["order"]])
+  } else sel[[deepest]]
+  list(keys = unique(paste(blank(g$class), blank(g$order), sep = "\r")), label = label)
+}
+
+# The same for the section's own class / order choice (the Spatial section, whose tab
+# names groups as the cube does).
+closure_picker_groups <- function(cls, ord) {
+  if (!identical(ord, CLOSURE_ALL) && !is.null(ord)) {
+    p <- strsplit(ord, "|", fixed = TRUE)[[1]]
+    c1 <- closure_dec(p[1]); o1 <- closure_dec(p[2])
+    return(list(keys = paste(c1, o1, sep = "\r"),
+                label = paste0(closure_rank_label(c1, "class"), " / ", closure_rank_label(o1, "order"))))
+  }
+  if (!identical(cls, CLOSURE_ALL) && !is.null(cls)) {
+    c1 <- closure_dec(cls)
+    g <- closure_groups[closure_groups$class == c1, , drop = FALSE]
+    return(list(keys = paste(g$class, g$order, sep = "\r"), label = closure_rank_label(c1, "class")))
+  }
+  NULL
+}
+
+# TRUE for the cells a coverage area keeps (the Spatial tab's toggle): Land only is
+# Swedish land, Sea only Swedish sea; cells outside Sweden show only in Land + sea.
+closure_area_keep <- function(codes, area) {
+  codes <- as.character(codes)
+  if (!has_marine || is.null(area) || identical(area, "land_sea")) return(rep(TRUE, length(codes)))
+  is_sea <- codes %in% marine_codes
+  is_out <- codes %in% outside_codes
+  if (identical(area, "land_only")) !is_sea & !is_out else is_sea
+}
+GF_AREA_LABELS <- c(land_only = "Land only", sea_only = "Sea only")
+GF_AREA_CELLS  <- c(land_only = "land cells", sea_only = "sea cells")
+
+# The share of a pair's combinations that is gone, in %.
+closure_loss_rate <- function(pair, res) {
+  lost <- closure_val(pair, "pairs_lost", res)
+  from <- closure_val(pair, "pairs_from", res)
+  if (is.na(lost) || is.na(from) || from <= 0) NA_real_ else 100 * lost / from
+}
+# The same for the first two dates built the same way and named by the same list,
+# for comparison.
+closure_reference <- function(res) {
+  if (!has_closure) return(NULL)
+  ref <- closure_pair_index[closure_pair_index$regime_boundary == 0 &
+                              closure_pair_index$key_backbone_differs == 0, ]
+  if (!nrow(ref)) return(NULL)
+  list(label = paste(closure_date(ref$from_date[1]), "and", closure_date(ref$to_date[1])),
+       rate = closure_loss_rate(ref$pair_id[1], res))
+}
+
+# The time point notes (parameters.closure.timepoint_notes) that concern a pair.
+closure_pair_notes <- function(pair) {
+  r <- closure_pair_index[closure_pair_index$pair_id == pair, ]
+  Filter(function(n) isTRUE(as.character(n$timepoint) %in% c(r$from_date, r$to_date)), closure_notes)
+}
+closure_note_keys <- function(notes) unique(unlist(lapply(notes, function(n) n$datasets)))
+
+# What a pair compares, in one or two sentences with its numbers. The full account is
+# in the shared text on Data & sources.
+closure_status_html <- function(pair, res) {
+  r <- closure_pair_index[closure_pair_index$pair_id == pair, ]
+  from <- closure_date(r$from_date); to <- closure_date(r$to_date)
+  rate <- closure_loss_rate(pair, res)
+  ref <- closure_reference(res)
+  if (closure_is_cross(pair)) {
+    return(paste0(
+      "<strong>Two different kinds of GBIF data.</strong> The data of ", from, " is a snapshot export, the data of ", to,
+      " an occurrence cube, so part of what this comparison shows is the change of method, not new data. ",
+      "New combinations show the direction of change, the number gone is not a measurement",
+      if (!is.na(rate)) sprintf(" (%.1f %% of the combinations on %s)", rate, from) else "",
+      ", and 50 km is the safer choice."))
+  }
+  if (closure_pair_flag(pair, "key_backbone_differs")) {
+    routed  <- closure_val(pair, "col_route_keys", res)
+    hybrids <- closure_val(pair, "hybrids_left_out", res)
+    ref_txt <- if (!is.null(ref) && !is.na(ref$rate))
+      sprintf(" (%.1f %% between %s, with the same list at both dates)", ref$rate, ref$label) else ""
+    return(paste0(
+      "<strong>Names translated.</strong> GBIF changed the list it names species by between these dates, so the names of ",
+      from, " were translated into the Catalogue of Life",
+      if (!is.na(routed) && routed > 0)
+        paste0(" (", closure_b(comma(routed)), " names; ", closure_b(comma(hybrids)), " hybrids left out at both dates)")
+      else "",
+      ". ",
+      if (!is.na(rate)) sprintf("Of the combinations on %s, %.1f %% are gone%s.", from, rate, ref_txt) else ""))
+  }
+  "<strong>Same method at both dates.</strong> Both dates are GBIF snapshots made the same way and name species by the same list."
+}
+
+# The line at the top of a section and of the card: the dates, what they compare,
+# missing datasets, and what the section's group and area are.
+gf_context_ui <- function(pair, res, topic, how_id, filter_text = NULL) {
+  r <- closure_pair_index[closure_pair_index$pair_id == pair, ]
+  notes <- closure_pair_notes(pair)
+  keys <- closure_note_keys(notes)
+  note_txt <- if (length(notes)) paste0(
+    "The data of ", paste(closure_date(vapply(notes, function(n) as.character(n$timepoint), "")), collapse = " and "),
+    " lacks ", length(keys), " dataset", if (length(keys) == 1) "" else "s", " that the other dates have",
+    if (identical(topic, "publishers")) "; the table of gone combinations marks them."
+    else "; the section on the Publishers tab names them.") else NULL
+  div(class = paste("info-note gf-context", if (closure_is_cross(pair)) "gf-context-warn"),
+    p(closure_html("Compares GBIF's data on ", closure_b(closure_date(r$from_date)), " and on ",
+                   closure_b(closure_date(r$to_date)), ". ", closure_status_html(pair, res))),
+    if (!is.null(note_txt)) p(closure_html(note_txt)),
+    if (length(filter_text)) p(closure_html(filter_text)),
+    p(class = "gf-how", actionLink(how_id, tagList(icon("circle-info"), " How the numbers are counted"))))
+}
+
+# --- section UI -----------------------------------------------------------------
+gf_dates_input <- function(id) {
+  selectInput(id, "Dates", choices = closure_pair_choices, selected = closure_default_pair, width = "330px")
+}
+gf_res_input <- function(id) {
+  tagList(div(class = "filter-label", `aria-hidden` = "true", "Grid cells"),
+          sr_label(seg_radio(id, label = "Grid cells",
+                             choices = c("10 km" = "10km", "50 km" = "50km"), selected = "10km")))
+}
+
+gf_section_ui <- function(id, topic) {
+  if (!has_closure) return(NULL)
+  ns <- NS(id)
+  spec <- GF_SECTIONS[[topic]]
+  ctl <- function(...) div(class = "gf-ctl", ...)
+  controls <- list(ctl(gf_dates_input(ns("pair"))), ctl(gf_res_input(ns("res"))))
+  controls <- c(controls, switch(topic,
+    spatial = list(
+      ctl(selectInput(ns("class"), "Class", choices = closure_class_choices, selected = CLOSURE_ALL, width = "230px")),
+      ctl(selectInput(ns("order"), "Order", choices = closure_order_choices(CLOSURE_ALL), selected = CLOSURE_ALL,
+                      width = "260px"))),
+    threatened = list(ctl(selectInput(ns("threat"), "Red-list category",
+      choices = c("All red-listed" = "all", setNames(closure_threat_codes, closure_threat_codes)),
+      selected = "all", width = "200px"))),
+    publishers = list(ctl(div(class = "filter-label", `aria-hidden` = "true", "Combinations"),
+      sr_label(seg_radio(ns("side"), label = "Combinations",
+                         choices = c("New" = "new", "Gone" = "gone"), selected = "new")))),
+    list()))
+
+  card <- function(title_icon, title, ...) div(class = "card gf-card",
+    tags$h3(class = "card-title gf-subtitle", icon(title_icon), title), ...)
+  note <- function(id) div(class = "info-note", style = "margin-top:0;", uiOutput(id))
+
+  body <- switch(topic,
+    spatial = fluidRow(
+      column(8, card("map", "Where it changed",
+        div(class = "filter-label", `aria-hidden` = "true", "Map shows"),
+        sr_label(seg_radio(ns("layer"), label = "Map shows",
+          choices = c("Species gained or lost" = "species", "Recording depth" = "bar"), selected = "species")),
+        div(class = "info-note", uiOutput(ns("map_note"))),
+        leafletOutput(ns("map"), height = "470px"),
+        map_dl_btn(ns("map_dl"), "Download the cell numbers (CSV)"))),
+      column(4, card("ruler-vertical", "Recording depth",
+        uiOutput(ns("bar_caption")),
+        div(class = "stat-grid gf-stack",
+          uiOutput(ns("tile_rose")), uiOutput(ns("tile_fell")), uiOutput(ns("tile_under")))))),
+    taxonomic = tagList(
+      card("leaf", "Gains and losses by class and order", note(ns("group_note")), DTOutput(ns("group_table"))),
+      card("list", "Species that lost cells", note(ns("species_note")), DTOutput(ns("species_table")))),
+    threatened = card("shield-halved", "Threatened species in new cells",
+      note(ns("threat_note")), DTOutput(ns("threat_table"))),
+    temporal = card("clock-rotate-left", "How old are the records behind the new combinations?",
+      note(ns("periods_note")), plotlyOutput(ns("periods"), height = "400px")),
+    publishers = card("database", "Which datasets the combinations come from",
+      note(ns("dataset_note")), DTOutput(ns("dataset_table"))))
+
+  tags$details(class = "gf-section", id = ns("box"),
+    tags$summary(
+      div(class = "gf-head",
+        tags$h2(class = "card-title", icon("arrow-trend-up"), "See how the gaps have filled"),
+        icon("chevron-down", class = "gf-chevron")),
+      div(class = "gf-lead", spec$lead)),
+    div(class = "gf-body",
+      div(class = "gf-controls", controls),
+      uiOutput(ns("context")),
+      body))
+}
+
+# The Overview card: the headline numbers of one pair at 10 km, and links that open
+# each section.
+gf_card_ui <- function(id) {
+  if (!has_closure) return(NULL)
+  ns <- NS(id)
+  go <- function(topic, text) actionLink(ns(paste0("go_", topic)), tagList(text, " ", icon("arrow-right")),
+                                         class = "gf-go")
+  div(class = "card gf-overview",
+    div(class = "gf-card-head",
+      tags$h2(class = "card-title", icon("arrow-trend-up"), "How the gaps have filled"),
+      div(class = "gf-ctl", gf_dates_input(ns("pair")))),
+    p(class = "gf-intro", closure_html(
+      "What changed in GBIF's data for ", country_name, " between two dates, in 10 km grid cells. ",
+      "A <em>new species–cell combination</em> is a species with a record in a cell where it had none at the earlier ",
+      "date: better knowledge of where the species lives, not a new species for ", country_name, ".")),
+    div(class = "stat-grid gf-three",
+      uiOutput(ns("tile_gained")), uiOutput(ns("tile_species")), uiOutput(ns("tile_cells"))),
+    uiOutput(ns("context")),
+    div(class = "gf-links",
+      tags$span(class = "filter-label", "See how the gaps have filled:"),
+      go("spatial", "Where (Spatial)"), go("taxonomic", "Which groups (Taxonomic)"),
+      go("threatened", "Threatened species (Concern)"), go("temporal", "How old the records are (Temporal)"),
+      go("publishers", "Which datasets (Publishers)")))
+}
+
+# Data & sources: how the numbers of the sections are counted, in one place.
+gf_method_ui <- function() {
+  if (!has_closure) return(NULL)
+  res <- "10km"
+  pairs <- closure_pair_index[order(closure_pair_index$from_date, closure_pair_index$to_date), ]
+  pair_items <- lapply(seq_len(nrow(pairs)), function(i) {
+    pid <- pairs$pair_id[i]
+    tags$li(closure_html(closure_b(paste0(closure_date(pairs$from_date[i]), " → ", closure_date(pairs$to_date[i]))),
+                         ": ", closure_status_html(pid, res),
+                         if (closure_pair_flag(pid, "key_backbone_differs") && !closure_is_cross(pid)) {
+                           moved <- closure_val(pid, "col_route_moved", res)
+                           if (!is.na(moved)) paste0(" Of the translated names, ", comma(moved), " now count as another ",
+                                                     closure_taxonomy_name, " species, mostly where the Catalogue of Life ",
+                                                     "joins two species into one.") else ""
+                         } else ""))
+  })
+  # The checklist releases the dates were compared with, and the one of the other tabs.
+  rels <- unique(stats::na.omit(unname(closure_releases[as.character(c(pairs$from_date, pairs$to_date))])))
+  rel_txt <- if (length(rels) == 1) paste0(
+    "All dates were compared with ", closure_taxonomy_name, " as published on ", closure_b(closure_date(rels)),
+    if (nzchar(closure_main_release) && closure_main_release != closure_date(rels))
+      paste0("; the other tabs use the version of ", closure_main_release) else "", ".") else ""
+  # Names without an entry in the checklist, per date.
+  off <- do.call(rbind, lapply(pairs$pair_id, function(pid) {
+    r <- pairs[pairs$pair_id == pid, ]
+    data.frame(date = c(r$from_date, r$to_date),
+               n = c(closure_val(pid, "species_off_checklist_from", res), closure_val(pid, "species_off_checklist_to", res)))
+  }))
+  off <- off[!is.na(off$n) & !duplicated(off$date), , drop = FALSE]
+  off <- off[order(off$date), , drop = FALSE]
+  off_txt <- if (nrow(off)) paste0(
+    "Records whose name has no entry in ", closure_taxonomy_name, " are not counted: ",
+    paste0(comma(off$n), " names in the data of ", closure_date(off$date), collapse = ", "), ".") else ""
+  notes <- lapply(closure_notes, function(n) tags$li(closure_html(
+    "<strong>Data of ", closure_date(n$timepoint), ".</strong> ", htmltools::htmlEscape(n$text))))
+
+  tags$details(class = "gf-section gf-method", id = GF_METHOD_ID,
+    tags$summary(
+      div(class = "gf-head",
+        tags$h2(class = "card-title", icon("circle-info"),
+                "How the numbers in \u201cSee how the gaps have filled\u201d are counted"),
+        icon("chevron-down", class = "gf-chevron")),
+      div(class = "gf-lead", "the dates, species\u2013cell combinations, names, recording depth and kinds of source")),
+    div(class = "gf-body gf-text",
+      # One string per paragraph: htmltools puts whitespace between the children of a
+      # tag, which shows as a space before punctuation.
+      p(closure_html("<strong>Where the numbers are.</strong> The Overview has the headline numbers. ",
+        "The Spatial, Taxonomic, Concern (Threatened), Temporal and Publishers tabs each end with a section ",
+        "\u201cSee how the gaps have filled\u201d, closed until you open it, with its own choice of dates. ",
+        "The sections on the Taxonomic, Concern and Temporal tabs follow the tab's kingdom to order filters; ",
+        "the Spatial section has its own class and order choice and follows the tab's coverage area.")),
+      p(closure_html("<strong>Two dates.</strong> Each date is a complete copy of GBIF's data for ", country_name,
+        " as it stood on that day (", closure_dates_text, "). A section compares two of them. ",
+        "These copies are separate from the occurrence cube the rest of the app shows, so their numbers do not add up ",
+        "with the numbers next to them.")),
+      p(closure_html("<strong>Species\u2013cell combination.</strong> One species with at least one record in one grid cell ",
+        "(10 km \u00d7 10 km, or 50 km \u00d7 50 km). A species recorded in 100 cells gives 100 combinations. ",
+        "A combination is <em>new</em> when the species has a record in that cell now and had none there at the earlier date, and ",
+        "<em>gone</em> the other way round. Counting combinations shows progress even where every cell already has some records.")),
+      p(closure_html("<strong>Species.</strong> Species are counted as they are named in ", closure_taxonomy_name, ", the ",
+        country_adjective, " species list. ", rel_txt, " ", off_txt, " ",
+        "GBIF names records by a reference list of species, and changed that list between two of the dates, from its own former list ",
+        "to the Catalogue of Life. When two dates fall on either side of the change, the names of the earlier date are translated with ",
+        "GBIF's official conversion table, and hybrids are left out at both dates: the former list had no entries for them, so all of them ",
+        "would look new. A few species that GBIF lists under two names can still show up as new although they had records before.")),
+      p(closure_html("<strong>The dates compared.</strong>")),
+      tags$ul(pair_items),
+      p(closure_html("<strong>Recording depth.</strong> A cell with few records is poorly known. The bar is a number of records per cell, ",
+        "set at the earlier date: a tenth of the cells that had records then had this many or fewer. The same bar is used at both dates, ",
+        "so a cell crosses it only when its own number of records changes. A cell with no records counts as below the bar. ",
+        "Records of all species count here, whatever class or order is chosen.")),
+      p(closure_html("<strong>Kinds of source.</strong> Every dataset is assigned to one kind: ",
+        "<em>reporting platforms</em> (open websites and apps where anyone can report, such as iNaturalist), ",
+        "<em>monitoring and surveys</em> (monitoring programmes, inventories, surveys and sampling series, DNA-based ones included), ",
+        "<em>collections</em> (museum and herbarium specimens) and <em>other</em>. ",
+        "The large datasets were assigned by hand, the others by the kind of records they hold.")),
+      p(closure_html("<strong>Age of the records.</strong> For each new combination, the year of the oldest record behind it. ",
+        "Records collected after the earlier date are new observations; older records were collected long ago but published only since, ",
+        "for example digitised museum specimens.")),
+      p(closure_html("<strong>Losses.</strong> A combination can be gone because a record was re-identified as another species, or because a dataset ",
+        "was withdrawn, republished or is missing from one of the two dates, not only because a species disappeared. ",
+        "That is why losses are shown next to gains.")),
+      if (length(notes)) tagList(p(closure_html("<strong>Missing datasets.</strong>")), tags$ul(notes))))
+}
+
+# --- section server ---------------------------------------------------------------
+# tab_groups: a reactive with the tab's taxonomy filter as closure_tab_groups() gives it
+# (Taxonomic, Concern, Temporal). area: a reactive with the Spatial tab's coverage
+# area. jump(tab, box, pair, subtab): opens a tab and a section (from the main server).
+gf_section_server <- function(id, topic, tab_groups = reactive(NULL), area = reactive("land_sea"),
+                              jump = function(...) invisible(NULL)) {
+  moduleServer(id, function(input, output, session) {
+    pair     <- reactive({ req(has_closure, input$pair); input$pair })
+    res      <- reactive(input$res %||% "10km")
+    pair_row <- reactive(closure_pair_index[closure_pair_index$pair_id == pair(), ])
+    from     <- reactive(closure_date(pair_row()$from_date))
+    to       <- reactive(closure_date(pair_row()$to_date))
+    cross    <- reactive(closure_is_cross(pair()))
+
+    slice <- function(tbl) {
+      if (is.null(tbl)) return(NULL)
+      tbl[tbl$pair_id == pair() & tbl$resolution == res() & tbl$key_space == CLOSURE_KS, , drop = FALSE]
+    }
+    num <- function(metric_name, source_group = "total") closure_val(pair(), metric_name, res(), source_group)
+
+    # The group the section counts: its own choice on Spatial, the tab's filter on
+    # Taxonomic, Concern and Temporal, all species on Publishers.
+    grp <- reactive({
+      if (identical(topic, "spatial")) closure_picker_groups(input$class %||% CLOSURE_ALL, input$order %||% CLOSURE_ALL)
+      else if (topic %in% c("taxonomic", "threatened", "temporal")) tab_groups()
+      else NULL
+    })
+    filtered <- reactive(!is.null(grp()))
+    in_group <- function(cls, ord) {
+      g <- grp()
+      if (is.null(g)) return(rep(TRUE, length(cls)))
+      paste(as.character(cls), as.character(ord), sep = "\r") %in% g$keys
+    }
+    # " (Insecta / Diptera)" after a noun, or nothing.
+    group_suffix <- function() if (filtered()) paste0(" (", closure_b(grp()$label), ")") else ""
+    area_now <- reactive(if (identical(topic, "spatial")) area() %||% "land_sea" else "land_sea")
+
+    observeEvent(input$how, jump("explorer", GF_METHOD_ID))
+
+    filter_text <- reactive({
+      g <- if (filtered()) closure_b(grp()$label) else NULL
+      switch(topic,
+        spatial = paste0(
+          if (!is.null(g)) paste0("Species of ", g, ", as chosen here. ") else "",
+          if (!identical(area_now(), "land_sea"))
+            paste0("Coverage area: ", closure_b(GF_AREA_LABELS[[area_now()]]), ", as chosen in the Display panel. ") else ""),
+        taxonomic = paste0(
+          if (!is.null(g)) paste0("Group: ", g, ", from the filters at the top of the tab. ")
+          else "All groups; the filters at the top of the tab choose one. ",
+          "The family filter is not used here."),
+        threatened = paste0(
+          if (!is.null(g)) paste0("Group: ", g, ", from the filters at the top of the tab. ")
+          else "All groups; the filters at the top of the tab choose one. ",
+          "Family and scope are not used here."),
+        temporal = paste0(
+          if (!is.null(g)) paste0("Group: ", g, ", from the filters at the top of the tab. ")
+          else "All groups; the filters at the top of the tab choose one. ",
+          "Family and the year range are not used here."),
+        publishers = "All species; the filters of this tab are not used here.",
+        NULL)
+    })
+
+    output$context <- renderUI({
+      req(has_closure)
+      ft <- filter_text()
+      gf_context_ui(pair(), res(), topic, session$ns("how"), if (length(ft) && nzchar(ft)) ft else NULL)
+    })
+
+    # --- Spatial: map and recording depth ---------------------------------------
+    if (identical(topic, "spatial")) {
+      # A new class empties the order choice: an order only means something inside
+      # its class.
+      observeEvent(input$class, {
+        updateSelectInput(session, "order", choices = closure_order_choices(input$class %||% CLOSURE_ALL),
+                          selected = CLOSURE_ALL)
+      }, ignoreInit = TRUE)
+
+      bar_colours <- c(rose_above = PAL_DIV[5], above = PAL_DIV[4],
+                       stayed_under = PAL_DIV[2], fell_below = PAL_DIV[1], still_empty = PAL_NODATA)
+      species_colours <- c("#b2182b", "#ef8a62", "#f7f7f7", "#d1e5f0", "#92c5de",
+                           "#4393c3", "#2166ac", PAL_NODATA)
+
+      # The cells of the grid in the coverage area, with both layers' values. Under a
+      # class / order choice, species then and now are the group's; records and the
+      # bar stay those of all species.
+      cells <- reactive({
+        d <- slice(closure_cells)
+        req(!is.null(d), nrow(d) > 0)
+        d[closure_area_keep(d$eeacellcode, area_now()), , drop = FALSE]
+      })
+      bar <- reactive({
+        thr <- slice(closure_cells)$q_frozen[1]
+        if (length(thr) == 0 || is.na(thr)) "—" else format(floor(thr), big.mark = ",")
+      })
+      bar_n <- function(status) sum(cells()$bar_status == status, na.rm = TRUE)
+
+      group_cells <- reactive({
+        cg <- slice(closure_cells_group)
+        cg <- cg[in_group(cg$class, cg$order), , drop = FALSE]
+        tibble::tibble(eeacellcode = as.character(cg$eeacellcode),
+                       n_species_from = cg$n_species_from, n_species_to = cg$n_species_to) |>
+          group_by(eeacellcode) |>
+          summarise(across(everything(), sum), .groups = "drop")
+      })
+
+      map_data <- reactive({
+        d <- cells()
+        out <- tibble::tibble(eeacellcode = as.character(d$eeacellcode), occ_from = d$occ_from, occ_to = d$occ_to,
+                              n_species_from = as.numeric(d$n_species_from),
+                              n_species_to = as.numeric(d$n_species_to),
+                              q_frozen = d$q_frozen, bar_status = d$bar_status)
+        if (filtered()) {
+          g <- group_cells()
+          i <- match(out$eeacellcode, g$eeacellcode)
+          out$n_species_from <- dplyr::coalesce(as.numeric(g$n_species_from[i]), 0)
+          out$n_species_to   <- dplyr::coalesce(as.numeric(g$n_species_to[i]), 0)
+        }
+        out$delta_species <- out$n_species_to - out$n_species_from
+        out
+      })
+
+      output$bar_caption <- renderUI({
+        req(has_closure)
+        div(class = "info-note", style = "margin-top:0;", closure_html(
+          "A cell with ", closure_b(bar()), " records or fewer (all species) counts as poorly recorded: ",
+          "a tenth of the cells with records on ", from(), " had this many or fewer. The same bar is used at both dates.",
+          if (!identical(area_now(), "land_sea")) paste0(" Only ", GF_AREA_CELLS[[area_now()]], " are counted.") else ""))
+      })
+      output$tile_rose <- renderUI({
+        req(has_closure)
+        closure_tile(closure_fmt(bar_n("rose_above")), "Cells now above the bar", "slate",
+          sub = paste0(bar(), " records or fewer on ", from(), ", more now"))
+      })
+      output$tile_fell <- renderUI({
+        req(has_closure)
+        closure_tile(closure_fmt(bar_n("fell_below")), "Cells now below the bar", "coral",
+          sub = paste0("more than ", bar(), " records on ", from(), ", ", bar(), " or fewer now"))
+      })
+      output$tile_under <- renderUI({
+        req(has_closure)
+        empty <- bar_n("still_empty")
+        closure_tile(closure_fmt(bar_n("stayed_under")), "Cells below the bar at both dates", "sand",
+          sub = paste0(bar(), " records or fewer at both dates; another ", comma(empty),
+                       if (empty == 1) " cell has" else " cells have", " no records at either date"))
+      })
+
+      output$map_note <- renderUI({
+        req(has_closure)
+        if (identical(input$layer, "bar")) {
+          return(closure_html(
+            "Each cell's records (all species) against the bar of ", closure_b(bar()), " records. ",
+            "Strong colours: the cell crossed the bar between the two dates. Pale colours: it stayed on the same side."))
+        }
+        d <- cells()
+        empty_now <- sum(d$occ_to == 0, na.rm = TRUE)
+        closure_html(
+          "In each cell: the number of species", group_suffix(), " with records on ", to(),
+          " minus the number on ", from(), ". Blue: more species now; red: fewer.",
+          if (!filtered()) paste0(
+            " ", closure_b(comma(empty_now)), " cells have no records at all on ", to(), ": ",
+            comma(sum(d$occ_from == 0 & d$occ_to == 0, na.rm = TRUE)), " had none on ", from(), " either, ",
+            comma(sum(d$occ_from > 0 & d$occ_to == 0, na.rm = TRUE)), " had records then."))
+      })
+
+      output$map <- renderLeaflet({
+        req(has_closure)
+        grid <- if (identical(res(), "50km")) safe_get("grid_50km") else grid_10km
+        req(grid)
+        d <- map_data()
+        bar_layer <- identical(input$layer, "bar")
+        b <- bar(); from_lbl <- from(); to_lbl <- to()
+
+        map_sf <- grid |>
+          filter(as.character(eeacellcode) %in% d$eeacellcode) |>
+          left_join(d, by = "eeacellcode") |>
+          mutate(
+            bar_cat = factor(unname(CLOSURE_BAR_LABELS[bar_status]), levels = unname(CLOSURE_BAR_LABELS)),
+            sp_cat  = closure_species_cat(coalesce(n_species_from, 0), coalesce(n_species_to, 0)),
+            layer_cat = if (bar_layer) bar_cat else sp_cat)
+
+        lv <- if (bar_layer) unname(CLOSURE_BAR_LABELS) else CLOSURE_SPECIES_LEVELS
+        cols <- if (bar_layer) unname(bar_colours[names(CLOSURE_BAR_LABELS)]) else species_colours
+        layer_pal <- colorFactor(palette = cols, domain = lv, levels = lv, ordered = TRUE, na.color = PAL_NODATA)
+        g_lab <- if (filtered()) grp()$label else NULL
+
+        leaflet(map_sf) |>
+          add_basemap() |>
+          addPolygons(
+            fillColor = ~layer_pal(layer_cat), fillOpacity = 0.75,
+            weight = 0.3, color = "#bbb",
+            popup = ~paste0(
+              "<strong>Cell:</strong> ", eeacellcode,
+              "<br><strong>Species", if (!is.null(g_lab)) paste0(" (", htmltools::htmlEscape(g_lab), ")") else "",
+              ":</strong> ", comma(coalesce(n_species_from, 0)), " on ", from_lbl, ", ",
+              comma(coalesce(n_species_to, 0)), " on ", to_lbl,
+              "<br><strong>Records (all species):</strong> ", comma(coalesce(occ_from, 0)), " on ", from_lbl, ", ",
+              comma(coalesce(occ_to, 0)), " on ", to_lbl,
+              "<br><strong>Recording depth (bar ", b, "):</strong> ",
+              ifelse(is.na(bar_cat), "—", tolower(as.character(bar_cat))))) |>
+          addLegend("bottomright", pal = layer_pal, values = ~layer_cat, opacity = 0.9,
+            title = if (bar_layer) "Recording depth" else "Species gained or lost")
+      })
+
+      output$map_dl <- dl_csv(function() {
+        if (!has_closure) return(NULL)
+        d <- map_data()
+        d$pair <- pair(); d$resolution <- res()
+        d$taxa <- if (filtered()) grp()$label else "all species"
+        d$coverage_area <- area_now()
+        d
+      }, "gaps_filled_cells")
+    }
+
+    # --- Taxonomic: class x order, species that lost cells -------------------------
+    if (identical(topic, "taxonomic")) {
+      output$group_note <- renderUI({
+        req(has_closure)
+        closure_html(
+          "One row per class and order", group_suffix(), ". \u201cCombinations\u201d are species\u2013cell combinations. ",
+          "New (%) and gone (%) are the new and the gone combinations as a share of the group's combinations on ", from(),
+          "; empty when the group had none then. Click a column heading to sort.")
+      })
+
+      output$group_table <- renderDT({
+        req(has_closure)
+        g <- slice(closure_group)
+        g <- g[in_group(g$class, g$order), , drop = FALSE]
+        if (!nrow(g)) {
+          return(datatable(tibble(Message = "No group in this selection."),
+                           rownames = FALSE, options = list(dom = "t")))
+        }
+        st <- slice(closure_species_totals)
+        sp <- st |>
+          group_by(class, order) |>
+          summarise(sp_now = sum(n_species[status != "lost"]),
+                    sp_new = sum(n_species[status == "new"]), .groups = "drop")
+        df <- g |>
+          left_join(sp, by = c("class", "order")) |>
+          transmute(Class = closure_rank_label(class, "class"),
+                    Order = closure_rank_label(order, "order"),
+                    `Species now` = coalesce(sp_now, 0L), `Species new to the data` = coalesce(sp_new, 0L),
+                    `Combinations then` = pairs_from, `Combinations now` = pairs_to,
+                    New = pairs_gained, Gone = pairs_lost,
+                    `New (%)` = fill_rate, `Gone (%)` = loss_rate) |>
+          arrange(desc(New))
+        datatable(df, extensions = "Buttons", rownames = FALSE,
+          options = list(pageLength = 10, scrollX = TRUE, dom = "Bfrtip",
+            order = list(list(6, "desc")),
+            buttons = list(list(extend = "csv", text = "Download CSV",
+                                filename = "gaps_filled_class_order"))),
+          style = "bootstrap4") |>
+          formatRound(c("Species now", "Species new to the data", "Combinations then", "Combinations now",
+                        "New", "Gone"), digits = 0, mark = ",") |>
+          formatRound(c("New (%)", "Gone (%)"), digits = 1)
+      })
+
+      output$species_note <- renderUI({
+        req(has_closure)
+        closure_html(
+          "Species", group_suffix(), " with no record now in at least one cell where they had records on ", from(), ". ",
+          "The table is complete for species that only lost cells and for red-listed species",
+          if (!is.na(closure_species_top_n))
+            paste0(". Species that also gained cells are listed when they are among the ", comma(closure_species_top_n),
+                   " species with the most cells gone or the most new cells. ")
+          else ". ",
+          if (cross())
+            paste0('<span style="color: var(--coral-ink);">Between these two kinds of data, most of this list is names that the two ',
+                   "dates resolve differently (aggregates, varieties and subspecies especially), not species losing ground.</span>")
+          else
+            "A species can lose cells because records were re-identified as another species, or because a dataset is missing, not only because it disappeared.")
+      })
+
+      output$species_table <- renderDT({
+        req(has_closure)
+        d <- slice(closure_species)
+        if (!is.null(d)) {
+          d <- d[in_group(d$class, d$order) & d$status %in% c("lost", "contracted", "shifted") &
+                   d$cells_lost > 0, , drop = FALSE]
+        }
+        if (is.null(d) || !nrow(d)) {
+          return(datatable(tibble(Message = "No species lost cells in this selection."),
+                           rownames = FALSE, options = list(dom = "t")))
+        }
+        status_lbl <- c(lost = "No records now", contracted = "Cells gone, none new",
+                        shifted = "New cells, some gone")
+        df <- d |>
+          arrange(desc(cells_lost)) |>
+          transmute(Species = backbone_scientificName,
+                    Class = closure_rank_label(class, "class"),
+                    Order = closure_rank_label(order, "order"),
+                    `Red list` = ifelse(is.na(threatStatus_redlist) | threatStatus_redlist == "", "",
+                                        threatStatus_redlist),
+                    `What changed` = unname(status_lbl[status]),
+                    `Cells then` = cells_from, `Cells now` = cells_to, `Cells gone` = cells_lost)
+        df$Ref <- taxon_ref(df$Species)
+        datatable(df, extensions = "Buttons", rownames = FALSE, escape = FALSE,
+          options = list(pageLength = 10, scrollX = TRUE, dom = "Bfrtip",
+            order = list(list(7, "desc")),
+            buttons = list(list(extend = "csv", text = "Download CSV",
+                                filename = "gaps_filled_lost_cells"))),
+          style = "bootstrap4")
+      })
+    }
+
+    # --- Concern > Threatened: red-listed species in new cells -----------------------
+    if (identical(topic, "threatened")) {
+      codes <- reactive({
+        th <- input$threat %||% "all"
+        if (identical(th, "all")) closure_threat_codes else intersect(th, closure_threat_codes)
+      })
+
+      output$threat_note <- renderUI({
+        req(has_closure)
+        st <- slice(closure_species_totals)
+        st <- st[in_group(st$class, st$order) & st$threat %in% codes(), , drop = FALSE]
+        n <- function(s) sum(st$n_species[st$status == s])
+        closure_html(
+          "Red-listed species (", paste(codes(), collapse = ", "), ")", group_suffix(),
+          " with a record in at least one cell where they had none on ", from(), ": ",
+          closure_b(comma(n("new"))), " are new to the data, ",
+          closure_b(comma(n("expanded"))), " have records in new cells and still in all their old ones, and ",
+          closure_b(comma(n("shifted"))), " have records in new cells but no longer in some old ones. ",
+          "Species new to the data come first.")
+      })
+
+      output$threat_table <- renderDT({
+        req(has_closure)
+        d <- slice(closure_species)
+        if (!is.null(d)) {
+          d <- d[in_group(d$class, d$order) & d$threatStatus_redlist %in% codes() &
+                   d$cells_gained > 0, , drop = FALSE]
+        }
+        if (is.null(d) || !nrow(d)) {
+          return(datatable(tibble(Message = "No red-listed species gained cells in this selection."),
+                           rownames = FALSE, options = list(dom = "t")))
+        }
+        status_lbl <- c(new = "New to the data", expanded = "New cells, none gone",
+                        shifted = "New cells, some gone")
+        df <- d |>
+          mutate(st_rank = match(status, names(status_lbl))) |>
+          arrange(st_rank, desc(cells_gained)) |>
+          transmute(Species = backbone_scientificName,
+                    Class = closure_rank_label(class, "class"),
+                    Order = closure_rank_label(order, "order"),
+                    `Red list` = factor(threatStatus_redlist, levels = closure_threat_codes),
+                    `What changed` = factor(unname(status_lbl[status]), levels = unname(status_lbl)),
+                    `Cells then` = cells_from, `Cells now` = cells_to, `New cells` = cells_gained)
+        df$Ref <- taxon_ref(df$Species)
+        datatable(df, extensions = "Buttons", rownames = FALSE, escape = FALSE,
+          options = list(pageLength = 10, scrollX = TRUE, dom = "Bfrtip", ordering = TRUE,
+            order = list(),
+            buttons = list(list(extend = "csv", text = "Download CSV",
+                                filename = "gaps_filled_threatened"))),
+          style = "bootstrap4")
+      })
+    }
+
+    # --- Temporal: the age of the records ---------------------------------------
+    if (identical(topic, "temporal")) {
+      period_data <- reactive({
+        m <- if (filtered()) {
+          mg <- slice(closure_mechanism_group)
+          mg <- mg[in_group(mg$class, mg$order), , drop = FALSE]
+          mg |>
+            group_by(source_group, period, year_from, year_to) |>
+            summarise(n_pairs = sum(n_pairs), .groups = "drop")
+        } else slice(closure_mechanism)
+        req(!is.null(m))
+        m |>
+          filter(source_group %in% names(CLOSURE_TYPE_LABELS)) |>
+          group_by(source_group) |>
+          mutate(type_pairs = sum(n_pairs), share = 100 * n_pairs / type_pairs) |>
+          ungroup() |>
+          mutate(period_label = closure_period_label(period, year_from, year_to))
+      })
+
+      output$periods_note <- renderUI({
+        req(has_closure)
+        yr <- num("mechanism_boundary_year")
+        closure_html(
+          "For each new species\u2013cell combination", group_suffix(), ": the year of the oldest record behind it. ",
+          if (!is.na(yr)) paste0("When even the oldest record was collected in ", closure_b(format(yr)), " or later, the combination ",
+                                 "comes from new observations, made since ", from(), ". Older records were collected long ago and ",
+                                 "published only since, for example digitised museum specimens. "),
+          "A combination with records from two kinds of source counts once in each, so the kinds add up to more than \u201cAll sources\u201d.",
+          if (cross()) paste0(' <span style="color: var(--coral-ink);">Between these two kinds of data the chart cannot tell new data ',
+                              "from old: a combination that appears because a record now lands in another cell, or its name now ",
+                              "matches, keeps the old dates of its records.</span>") else "")
+      })
+
+      output$periods <- renderPlotly({
+        req(has_closure)
+        d <- period_data()
+        validate(need(nrow(d) > 0 && sum(d$n_pairs) > 0, "No new combinations for this selection."))
+
+        types <- intersect(names(CLOSURE_TYPE_LABELS), unique(d$source_group))
+        type_lbl <- vapply(types, function(t)
+          paste0(CLOSURE_TYPE_LABELS[[t]], " (", comma(sum(d$n_pairs[d$source_group == t])), ")"), "")
+        per_lbl <- unique(d[order(match(d$period, names(CLOSURE_PERIOD_COLOURS))),
+                            c("period", "period_label")])
+
+        d <- d |>
+          mutate(bar = factor(unname(type_lbl[source_group]), levels = rev(unname(type_lbl))),
+                 seg = factor(period_label, levels = per_lbl$period_label))
+
+        # One trace per period, in time order; white gaps between the segments.
+        p <- plot_ly(d, x = ~share, y = ~bar, color = ~seg, type = "bar", orientation = "h",
+                     colors = unname(CLOSURE_PERIOD_COLOURS[per_lbl$period]),
+                     marker = list(line = list(color = "#ffffff", width = 2)),
+                     customdata = ~comma(n_pairs),
+                     hovertemplate = paste0("%{y}<br>%{fullData.name}: %{x:.1f} %<br>",
+                                            "%{customdata} new combinations<extra></extra>")) |>
+          layout(barmode = "stack",
+                 xaxis = list(title = "Share of the new combinations (%)", range = c(0, 100)),
+                 yaxis = list(title = "", automargin = TRUE),
+                 legend = list(orientation = "h", y = -0.28, traceorder = "normal"))
+        plotly_layout(p, dl_title = "New species\u2013cell combinations by the age of their oldest record")
+      })
+    }
+
+    # --- Publishers: datasets -------------------------------------------------
+    if (identical(topic, "publishers")) {
+      side <- reactive(input$side %||% "new")
+
+      dataset_dt <- function(d, side, file, notes = NULL) {
+        if (is.null(d) || !nrow(d)) {
+          return(datatable(tibble(Message = "No dataset data for this selection."),
+                           rownames = FALSE, options = list(dom = "t")))
+        }
+        title <- if ("title" %in% names(d)) d$title else rep(NA_character_, nrow(d))
+        title <- ifelse(is.na(title) | title == "", d$datasetkey, title)
+        lbl <- if (side == "new") c("Combinations it adds to", "Share of all new (%)",
+                                    "Only from this dataset", "Share of all new, only from it (%)")
+               else c("Combinations it had records for", "Share of all gone (%)",
+                      "Only from this dataset", "Share of all gone, only from it (%)")
+        df <- tibble::tibble(
+          Dataset = sprintf('<a href="https://www.gbif.org/dataset/%s" target="_blank" rel="noopener">%s</a>',
+                            d$datasetkey, htmltools::htmlEscape(title)),
+          Publisher = htmltools::htmlEscape(if ("publisher" %in% names(d)) coalesce(d$publisher, "") else ""),
+          `Kind of source` = unname(CLOSURE_TYPE_LABELS[d$source_group]),
+          a = d$touched, b = d$touched_pct, c = d$vanish_if_dropped, e = d$vanish_pct)
+        names(df)[4:7] <- lbl
+        if (!is.null(notes)) df$Note <- notes
+        df <- df[order(-df[[lbl[3]]], -df[[lbl[1]]]), , drop = FALSE]
+        datatable(df, extensions = "Buttons", rownames = FALSE, escape = FALSE,
+          options = list(pageLength = 10, scrollX = TRUE, dom = "Bfrtip", order = list(),
+            buttons = list(list(extend = "csv", text = "Download CSV", filename = file))),
+          style = "bootstrap4") |>
+          formatRound(lbl[c(1, 3)], digits = 0, mark = ",") |>
+          formatRound(lbl[c(2, 4)], digits = 2)
+      }
+
+      output$dataset_note <- renderUI({
+        req(has_closure)
+        if (identical(side(), "new")) {
+          return(closure_html(
+            "\u201cCombinations it adds to\u201d: new species\u2013cell combinations that this dataset has at least one record for. ",
+            "\u201cOnly from this dataset\u201d: new combinations that no other dataset has a record for; without the dataset they would not be new. ",
+            "The shares are of all ", comma(num("pairs_gained")), " new combinations and do not add up to 100 %, ",
+            "because a combination can have records from several datasets. All species."))
+        }
+        lost <- num("pairs_lost")
+        base <- closure_html(
+          "Counted from the data of ", from(), ". ",
+          "\u201cCombinations it had records for\u201d: gone combinations that this dataset had at least one record for. ",
+          "\u201cOnly from this dataset\u201d: gone combinations that no other dataset had a record for. ",
+          "The shares are of all ", comma(lost), " gone combinations. All species.")
+        notes <- closure_pair_notes(pair())
+        if (!length(notes)) return(base)
+        d <- slice(closure_datasets_lost)
+        k <- closure_note_keys(notes)
+        alone <- if (is.null(d)) 0 else sum(d$vanish_if_dropped[d$datasetkey %in% k])
+        tagList(base,
+          lapply(notes, function(n) p(style = "margin:0.5rem 0 0;", closure_html(
+            "<strong>Data of ", closure_date(n$timepoint), ".</strong> ", htmltools::htmlEscape(n$text)))),
+          p(style = "margin:0.5rem 0 0;", closure_html(
+            "Their combinations count as gone in this comparison: ", closure_b(comma(alone)), " of the ", comma(lost),
+            " gone combinations (", closure_pct(if (!is.na(lost) && lost > 0) 100 * alone / lost else NA_real_),
+            ") relied on them alone. The table marks them.")))
+      })
+
+      output$dataset_table <- renderDT({
+        req(has_closure)
+        if (identical(side(), "new")) {
+          return(dataset_dt(slice(closure_datasets), "new", "gaps_filled_datasets_new"))
+        }
+        d <- slice(closure_datasets_lost)
+        notes <- closure_pair_notes(pair())
+        nt <- NULL
+        if (!is.null(d) && length(notes)) {
+          nt <- rep("", nrow(d))
+          for (n in notes) nt[d$datasetkey %in% n$datasets] <- paste("Missing from the data of", closure_date(n$timepoint))
+        }
+        dataset_dt(d, "gone", "gaps_filled_datasets_gone", notes = nt)
+      })
+    }
+  })
+}
+
+# The Overview card: three numbers at 10 km for the chosen dates, and links that open
+# a tab at its section.
+gf_card_server <- function(id, jump = function(...) invisible(NULL)) {
+  moduleServer(id, function(input, output, session) {
+    res <- "10km"
+    pair <- reactive({ req(has_closure, input$pair); input$pair })
+    from <- reactive(closure_date(closure_pair_index$from_date[closure_pair_index$pair_id == pair()]))
+    cross <- reactive(closure_is_cross(pair()))
+    num <- function(metric_name) closure_val(pair(), metric_name, res)
+
+    output$context <- renderUI({
+      req(has_closure)
+      gf_context_ui(pair(), res, "card", session$ns("how"))
+    })
+    observeEvent(input$how, jump("explorer", GF_METHOD_ID))
+
+    output$tile_gained <- renderUI({
+      req(has_closure)
+      gained <- num("pairs_gained"); lost <- num("pairs_lost"); before <- num("pairs_from")
+      closure_tile(closure_fmt(gained), "New species–cell combinations", "sage",
+        sub = paste0("a species with a record in a cell where it had none on ", from(),
+                     if (!is.na(before) && before > 0)
+                       sprintf(" (%s of the %s then); %s gone", closure_pct(100 * gained / before), comma(before),
+                               closure_fmt(lost)) else ""),
+        warn = if (cross()) closure_warn(
+          "Shows the direction of change, but not exactly: the later data leaves out records the earlier one cannot."))
+    })
+
+    output$tile_species <- renderUI({
+      req(has_closure)
+      st <- closure_species_totals
+      st <- st[st$pair_id == pair() & st$resolution == res & st$key_space == CLOSURE_KS &
+                 st$status == "new" & st$threat %in% closure_threat_codes, , drop = FALSE]
+      closure_tile(closure_fmt(num("species_newly_recorded")), "Species new to the data", "slate",
+        sub = paste0("records now, none anywhere on ", from(), ", ", comma(sum(st$n_species)),
+                     " of them red-listed; new to this data, not to ", country_name))
+    })
+
+    output$tile_cells <- renderUI({
+      req(has_closure)
+      universe <- num("cells_universe"); occupied <- num("cells_occupied_to")
+      closure_tile(closure_fmt(num("cells_filled")), "Cells with their first records", "sand",
+        sub = paste0("no record at all on ", from(), ", at least one now"),
+        warn = if (!is.na(occupied) && !is.na(universe) && occupied >= universe)
+          closure_warn("Every cell of this size now has records, so this number cannot grow further. Use the new species–cell combinations.")
+        else if (cross())
+          closure_warn("Too high between these two kinds of data: a cell can get its first record because the later data places the same record in another cell."))
+    })
+
+    for (topic in names(GF_SECTIONS)) local({
+      tp <- topic
+      observeEvent(input[[paste0("go_", tp)]], {
+        jump(GF_SECTIONS[[tp]]$tab, paste0("gf_", tp, "-box"), pair = pair(), subtab = GF_SECTIONS[[tp]]$subtab)
+      })
+    })
+  })
+}
 
 has_kingdom_recency   <- !is.null(kingdom_cell_recency)
 has_tax_cell_recency  <- !is.null(tax_cell_recency) &&
@@ -1054,6 +1933,26 @@ ui <- fluidPage(
     tags$script(HTML(paste(
       "$(document).on('init.dt', function (e, settings) {",
       "  $(settings.nTableWrapper).find('.dataTables_scrollBody').attr('tabindex', '0');",
+      "});"))),
+    # A <details> section that opens or closes tells Shiny and the htmlwidgets, so
+    # its outputs draw at their size. A link to a section opens it, scrolls to it
+    # and moves the keyboard focus to its heading.
+    tags$script(HTML(paste(
+      "document.addEventListener('toggle', function (e) {",
+      "  var d = e.target;",
+      "  if (d && d.tagName === 'DETAILS' && window.jQuery) jQuery(d).trigger(d.open ? 'shown' : 'hidden');",
+      "}, true);",
+      "$(function () {",
+      "  Shiny.addCustomMessageHandler('gf-open', function (m) {",
+      "    setTimeout(function () {",
+      "      var el = document.getElementById(m.id);",
+      "      if (!el) return;",
+      "      el.open = true;",
+      "      el.scrollIntoView({behavior: 'smooth', block: 'start'});",
+      "      var s = el.querySelector('summary');",
+      "      if (s) s.focus({preventScroll: true});",
+      "    }, 250);",
+      "  });",
       "});")))
   ),
 
@@ -1433,7 +2332,10 @@ ui <- fluidPage(
                 div(class = "stat-value coral", textOutput("ov_ly_resolved", inline = TRUE)),
                 div(class = "stat-label", "Priority Cells Resolved"))
             )
-          )
+          ),
+
+          # How the gaps have filled: headline numbers and links to the sections.
+          gf_card_ui("gf_card")
         )
       ),
 
@@ -1641,7 +2543,9 @@ ui <- fluidPage(
             column(6, div(class = "card",
               tags$h2(class = "card-title", icon("chart-area"), "Occurrence Distribution (10km cells)"),
               plotlyOutput("spatial_hist", height = "260px")))
-          )
+          ),
+
+          gf_section_ui("gf_spatial", "spatial")
         )
       ),
 
@@ -1696,6 +2600,7 @@ ui <- fluidPage(
               column(2, uiOutput("temp_order_ui")),
               column(2, uiOutput("temp_family_ui"))
             )),
+
           fluidRow(
             column(8, div(class = "card",
               tags$h2(class = "card-title", icon("chart-line"), "Historical Trend"),
@@ -1713,156 +2618,9 @@ ui <- fluidPage(
                   selected = "log", inline = TRUE))
               ),
               plotlyOutput("temporal_heatmap", height = "350px")))
-          )
-        )
-      ),
-
-      # =====================================================================
-      # GAPS FILLED TAB
-      # =====================================================================
-      # Hidden entirely without closure data — a country with one time point has
-      # nothing to say here, and an empty tab reads as a broken one.
-      if (has_closure) tabPanel(
-        title = tagList(icon("arrow-trend-up"), "Gaps filled"),
-        value = "gaps_filled",
-        div(style = "padding: 1.25rem 0;",
-
-          read_guide(
-            paste0("What changed in GBIF's data for ", country_name, " between two dates: which species have records in which grid cells, which cells got their first records or more records, and how old the newly published records are."),
-            paste0("A new species–cell combination means a species now has a record in a grid cell where it had none at the earlier date. That is better knowledge of where the species lives, not a new species for ", country_name, "."),
-            "Choose a class or order to follow one group. Read what was gained next to what was lost, and check which datasets the losses come from, before comparing groups."),
-
-          uiOutput("closure_banner"),
-
-          div(class = "card", style = "margin-bottom: 1rem; border-left: 4px solid var(--sage);",
-            actionLink("closure_about_toggle", tagList(
-              icon("info-circle"), " How the numbers are counted",
-              icon("chevron-down", style = "float:right; margin-top:3px;")
-            ), style = "font-weight: 500; color: var(--text-primary); text-decoration: none;"),
-            conditionalPanel(
-              condition = "input.closure_about_toggle % 2 == 1",
-              div(style = "margin-top: 0.75rem; font-size: 1rem; line-height: 1.65; color: var(--text-secondary);",
-                # One string per paragraph: htmltools puts whitespace between the
-                # children of a tag, which shows as a space before punctuation.
-                p(closure_html("<strong>Two dates.</strong> Each date is a complete copy of GBIF's data for ", country_name,
-                  " as it stood on that day (", closure_dates_text, "). The tab compares two of them.")),
-                p(closure_html("<strong>Species–cell combination.</strong> One species with at least one record in one grid cell ",
-                  "(10 km × 10 km, or 50 km × 50 km). A species recorded in 100 cells gives 100 combinations. ",
-                  "A combination is <em>new</em> when the species has a record in that cell now and had none there at the earlier date, and ",
-                  "<em>gone</em> the other way round. Counting combinations shows progress even where every cell already has some records.")),
-                p(closure_html("<strong>Species.</strong> Species are counted as they are named in ", closure_taxonomy_name, ", the ",
-                  country_adjective, " species list. ",
-                  "Records whose name has no entry there are not counted; the note under the numbers says how many names that is, ",
-                  "and which version of ", closure_taxonomy_name, " the two dates were compared with. ",
-                  "GBIF names records by a reference list of species, and changed that list between two of the dates, from its own former list ",
-                  "to the Catalogue of Life. When two dates fall on either side of the change, the names of the earlier date are translated with ",
-                  "GBIF's official conversion table, and hybrids are left out at both dates. The note at the top of the tab gives the numbers.")),
-                p(closure_html("<strong>Recording depth.</strong> A cell with few records is poorly known. The bar is a number of records per cell, ",
-                  "set at the earlier date: a tenth of the cells that had records then had this many or fewer. The same bar is used at both dates, ",
-                  "so a cell crosses it only when its own number of records changes. A cell with no records counts as below the bar. ",
-                  "Records of all species count here, whatever class or order is chosen.")),
-                p(closure_html("<strong>Kinds of source.</strong> Every dataset is assigned to one kind: ",
-                  "<em>reporting platforms</em> (open websites and apps where anyone can report, such as iNaturalist), ",
-                  "<em>monitoring and surveys</em> (monitoring programmes, inventories, surveys and sampling series, DNA-based ones included), ",
-                  "<em>collections</em> (museum and herbarium specimens) and <em>other</em>. ",
-                  "The large datasets were assigned by hand, the others by the kind of records they hold.")),
-                p(closure_html("<strong>Age of the records.</strong> For each new combination, the year of the oldest record behind it. ",
-                  "Records collected after the earlier date are new observations; older records were collected long ago but published only since, ",
-                  "for example digitised museum specimens.")),
-                p(closure_html("<strong>Losses.</strong> A combination can be gone because a record was re-identified as another species, or because a dataset ",
-                  "was withdrawn, republished or is missing from one of the two dates, not only because a species disappeared. ",
-                  "That is why losses are shown next to gains everywhere in this tab."))
-              )
-            )
           ),
 
-          fluidRow(
-            column(9,
-              div(class = "stat-grid",
-                uiOutput("cl_tile_gained"), uiOutput("cl_tile_lost"),
-                uiOutput("cl_tile_species"), uiOutput("cl_tile_cells")),
-              uiOutput("cl_bar_caption"),
-              div(class = "stat-grid",
-                uiOutput("cl_tile_bar"), uiOutput("cl_tile_rose"),
-                uiOutput("cl_tile_fell"), uiOutput("cl_tile_under")),
-              div(class = "info-note", style = "margin-top:0;",
-                uiOutput("cl_tile_footnote"))
-            ),
-            column(3,
-              div(class = "card",
-                tags$h2(class = "card-title", icon("sliders-h"), "Compare"),
-                selectInput("cl_pair", "Dates",
-                  choices = closure_pair_choices, selected = closure_default_pair),
-                div(class = "filter-label", `aria-hidden` = "true", "Grid cells"),
-                sr_label(seg_radio("cl_res", label = "Grid cells",
-                  choices = c("10 km" = "10km", "50 km" = "50km"),
-                  selected = "10km")),
-                selectInput("cl_class", "Class", choices = closure_class_choices,
-                  selected = CLOSURE_ALL),
-                selectInput("cl_order", "Order", choices = closure_order_choices(CLOSURE_ALL),
-                  selected = CLOSURE_ALL),
-                uiOutput("cl_filter_note"),
-                uiOutput("cl_res_note")
-              )
-            )
-          ),
-
-          fluidRow(
-            column(7, div(class = "card",
-              tags$h2(class = "card-title", icon("map"), "Where it changed"),
-              div(class = "filter-label", `aria-hidden` = "true", "Map shows"),
-              sr_label(seg_radio("cl_map_layer", label = "Map shows",
-                choices = c("Species gained or lost" = "species", "Recording depth" = "bar"),
-                selected = "species")),
-              div(class = "info-note", uiOutput("cl_map_note")),
-              leafletOutput("cl_map", height = "480px"),
-              map_dl_btn("cl_map_dl", "Download the cell numbers (CSV)"))),
-            column(5, div(class = "card",
-              tags$h2(class = "card-title", icon("clock-rotate-left"), "How old are the records behind the new combinations?"),
-              div(class = "info-note", style = "margin-top:0;",
-                uiOutput("cl_periods_note")),
-              plotlyOutput("cl_periods", height = "420px")))
-          ),
-
-          fluidRow(
-            column(12, div(class = "card",
-              tags$h2(class = "card-title", icon("leaf"), "Gains and losses by class and order"),
-              div(class = "info-note", style = "margin-top:0;",
-                uiOutput("cl_group_note")),
-              DTOutput("cl_group_table")))
-          ),
-
-          fluidRow(
-            column(12, div(class = "card",
-              tags$h2(class = "card-title", icon("shield-halved"), "Threatened species in new cells"),
-              div(class = "info-note", style = "margin-top:0;",
-                uiOutput("cl_threat_note")),
-              DTOutput("cl_threat_table")))
-          ),
-
-          fluidRow(
-            column(12, div(class = "card",
-              tags$h2(class = "card-title", icon("list"), "Species that lost cells"),
-              div(class = "info-note", style = "margin-top:0;",
-                uiOutput("cl_species_note")),
-              DTOutput("cl_species_table")))
-          ),
-
-          fluidRow(
-            column(12, div(class = "card",
-              tags$h2(class = "card-title", icon("database"), "Which datasets the new combinations come from"),
-              div(class = "info-note", style = "margin-top:0;",
-                uiOutput("cl_dataset_note")),
-              DTOutput("cl_dataset_table")))
-          ),
-
-          fluidRow(
-            column(12, div(class = "card",
-              tags$h2(class = "card-title", icon("database"), "Which datasets the gone combinations relied on"),
-              div(class = "info-note", style = "margin-top:0;",
-                uiOutput("cl_dataset_lost_note")),
-              DTOutput("cl_dataset_lost_table")))
-          )
+          gf_section_ui("gf_temporal", "temporal")
         )
       ),
 
@@ -2040,7 +2798,9 @@ ui <- fluidPage(
               strong("Baseline: "), "Historical = all records before 2000. ",
               "Recent = records from 2000 onwards. ",
               "Filtered by the taxonomy selections above."),
-            uiOutput("tax_change_cards"))
+            uiOutput("tax_change_cards")),
+
+          gf_section_ui("gf_taxonomic", "taxonomic")
         )
       ),
 
@@ -2228,7 +2988,8 @@ ui <- fluidPage(
                     "that have no matching GBIF occurrence records. ",
                     "Use the filters above and column filters below to narrow results."),
                   DTOutput("concern_threat_table")),
-                checklist_cite("redlist")
+                checklist_cite("redlist"),
+                gf_section_ui("gf_threatened", "threatened")
               )
             ),
 
@@ -2501,7 +3262,9 @@ ui <- fluidPage(
 
           div(class = "card",
             tags$h2(class = "card-title", icon("table"), "All Publishers"),
-            DTOutput("pub_table"))
+            DTOutput("pub_table")),
+
+          gf_section_ui("gf_publishers", "publishers")
         )
       ),
 
@@ -2631,6 +3394,9 @@ ui <- fluidPage(
               "Species scope \u2014 taxonomy, threat status, invasive and sensitive lists \u2014 ",
               "is defined by these national authorities, resolved to their current GBIF DOIs."),
             uiOutput("ds_checklists")),
+
+          # 3b — How the numbers of "See how the gaps have filled" are counted
+          gf_method_ui(),
 
           # 4 — (secondary) Download derived analysis outputs
           div(class = "card",
@@ -6269,681 +7035,32 @@ server <- function(input, output, session) {
   # ===================================================================
   # GAPS FILLED
   # ===================================================================
-  # Reads precomputed closure tables; nothing is differenced here. The text
-  # says what every number counts, in words, with the dates of the pair.
-
-  cl_pair  <- reactive({ req(has_closure, input$cl_pair); input$cl_pair })
-  cl_res   <- reactive({ req(input$cl_res); input$cl_res })
-  cl_class <- reactive(input$cl_class %||% CLOSURE_ALL)
-  cl_order <- reactive(input$cl_order %||% CLOSURE_ALL)
-  cl_cross <- reactive(closure_is_cross(cl_pair()))
-  cl_pair_row <- reactive(closure_pair_index[closure_pair_index$pair_id == cl_pair(), ])
-  cl_from <- reactive(closure_date(cl_pair_row()$from_date))
-  cl_to   <- reactive(closure_date(cl_pair_row()$to_date))
-
-  # Colours of the map layers: the app's diverging scale (blue more species or
-  # above the bar, red fewer or below it) and its grey for no data.
-  cl_bar_colours <- c(rose_above = PAL_DIV[5], above = PAL_DIV[4],
-                      stayed_under = PAL_DIV[2], fell_below = PAL_DIV[1],
-                      still_empty = PAL_NODATA)
-  cl_species_colours <- c("#b2182b", "#ef8a62", "#f7f7f7", "#d1e5f0", "#92c5de",
-                          "#4393c3", "#2166ac", PAL_NODATA)
-
-  # A new class empties the order choice: an order only means something inside
-  # its class.
-  observeEvent(input$cl_class, {
-    updateSelectInput(session, "cl_order", choices = closure_order_choices(cl_class()),
-                      selected = CLOSURE_ALL)
-  }, ignoreInit = TRUE)
-
-  cl_slice <- function(tbl) {
-    if (is.null(tbl)) return(NULL)
-    tbl[tbl$pair_id == cl_pair() & tbl$resolution == cl_res() &
-          tbl$key_space == CLOSURE_KS, , drop = FALSE]
+  # The Overview card and the five "See how the gaps have filled" sections. The
+  # Taxonomic, Concern and Temporal tabs name groups as Dyntaxa does, like the
+  # closure tables, so their sections follow the tab's kingdom to order filters;
+  # Spatial names them as the cube does, so its section has its own choice and
+  # follows the tab's coverage area.
+  if (has_closure) {
+    # Opens a tab (and a Concern sub-tab), sets a section's dates and opens it.
+    gf_jump <- function(tab, box = NULL, pair = NULL, subtab = NULL) {
+      updateTabsetPanel(session, "main_tabs", selected = tab)
+      if (!is.null(subtab)) updateTabsetPanel(session, "concern_subtabs", selected = subtab)
+      if (!is.null(pair) && !is.null(box)) updateSelectInput(session, sub("-box$", "-pair", box), selected = pair)
+      if (!is.null(box)) session$sendCustomMessage("gf-open", list(id = box))
+    }
+    tab_groups <- function(kingdom, phylum, class, order) {
+      reactive(closure_tab_groups(input[[kingdom]], input[[phylum]], input[[class]], input[[order]]))
+    }
+    gf_card_server("gf_card", jump = gf_jump)
+    gf_section_server("gf_spatial", "spatial", area = coverage_area, jump = gf_jump)
+    gf_section_server("gf_taxonomic", "taxonomic",
+      tab_groups = tab_groups("tax_kingdom", "tax_phylum", "tax_class", "tax_order_filter"), jump = gf_jump)
+    gf_section_server("gf_threatened", "threatened",
+      tab_groups = tab_groups("concern_kingdom", "concern_phylum", "concern_class", "concern_order"), jump = gf_jump)
+    gf_section_server("gf_temporal", "temporal",
+      tab_groups = tab_groups("temp_kingdom", "temp_phylum", "temp_class", "temp_order"), jump = gf_jump)
+    gf_section_server("gf_publishers", "publishers", jump = gf_jump)
   }
-
-  cl_num <- function(metric_name, source_group = "total") {
-    closure_val(cl_pair(), metric_name, cl_res(), source_group)
-  }
-
-  cl_filtered <- reactive(!identical(cl_class(), CLOSURE_ALL) ||
-                            !identical(cl_order(), CLOSURE_ALL))
-
-  # TRUE for the rows of the class and order chosen in the filter.
-  cl_in_group <- function(cls, ord) {
-    cls <- as.character(cls); ord <- as.character(ord)
-    if (!identical(cl_order(), CLOSURE_ALL)) {
-      p <- strsplit(cl_order(), "|", fixed = TRUE)[[1]]
-      return(cls == closure_dec(p[1]) & ord == closure_dec(p[2]))
-    }
-    if (!identical(cl_class(), CLOSURE_ALL)) return(cls == closure_dec(cl_class()))
-    rep(TRUE, length(cls))
-  }
-
-  cl_group_label <- reactive({
-    if (!identical(cl_order(), CLOSURE_ALL)) {
-      p <- strsplit(cl_order(), "|", fixed = TRUE)[[1]]
-      paste0(closure_rank_label(p[1], "class"), " / ", closure_rank_label(p[2], "order"))
-    } else if (!identical(cl_class(), CLOSURE_ALL)) {
-      closure_rank_label(cl_class(), "class")
-    } else NULL
-  })
-  # " (Insecta / Diptera)" after a noun, or nothing.
-  cl_group_suffix <- function() {
-    if (cl_filtered()) paste0(" (", closure_b(cl_group_label()), ")") else ""
-  }
-
-  # Per cell for the chosen group: species then and now, combinations new and gone.
-  cl_group_cells <- reactive({
-    cg <- cl_slice(closure_cells_group)
-    cg <- cg[cl_in_group(cg$class, cg$order), , drop = FALSE]
-    tibble::tibble(eeacellcode = as.character(cg$eeacellcode),
-                   n_species_from = cg$n_species_from, n_species_to = cg$n_species_to,
-                   pairs_gained = cg$pairs_gained, pairs_lost = cg$pairs_lost) |>
-      group_by(eeacellcode) |>
-      summarise(across(everything(), sum), .groups = "drop")
-  })
-
-  # The numbers of the first row, for the chosen group or for all species.
-  cl_counts <- reactive({
-    if (!cl_filtered()) {
-      return(list(gained = cl_num("pairs_gained"), lost = cl_num("pairs_lost"),
-                  from = cl_num("pairs_from"), to = cl_num("pairs_to"),
-                  new_species = cl_num("species_newly_recorded"),
-                  filled = cl_num("cells_filled")))
-    }
-    g  <- cl_slice(closure_group)
-    g  <- g[cl_in_group(g$class, g$order), , drop = FALSE]
-    st <- cl_slice(closure_species_totals)
-    st <- st[cl_in_group(st$class, st$order) & st$status == "new", , drop = FALSE]
-    cc <- cl_group_cells()
-    list(gained = sum(g$pairs_gained), lost = sum(g$pairs_lost),
-         from = sum(g$pairs_from), to = sum(g$pairs_to),
-         new_species = sum(st$n_species),
-         filled = sum(cc$n_species_from == 0 & cc$n_species_to > 0))
-  })
-
-  # Time point notes that concern this pair (parameters.closure.timepoint_notes).
-  cl_notes <- reactive({
-    r <- cl_pair_row()
-    Filter(function(n) isTRUE(as.character(n$timepoint) %in% c(r$from_date, r$to_date)),
-           closure_notes)
-  })
-  cl_note_keys <- reactive(unique(unlist(lapply(cl_notes(), function(n) n$datasets))))
-
-  # --- the banner ---------------------------------------------------
-  # Named numbers, not a generic caution. A warning a reader cannot act on is
-  # decoration, and this one has to survive being quoted out of context.
-  cl_loss_rate <- function(pair) {
-    lost <- closure_val(pair, "pairs_lost", cl_res())
-    from <- closure_val(pair, "pairs_from", cl_res())
-    if (is.na(lost) || is.na(from) || from <= 0) NA_real_ else 100 * lost / from
-  }
-  # The share gone between the first two dates measured the same way at both.
-  cl_reference <- reactive({
-    ref <- closure_pair_index[closure_pair_index$regime_boundary == 0 &
-                                closure_pair_index$key_backbone_differs == 0, ]
-    if (!nrow(ref)) return(NULL)
-    list(label = paste(closure_date(ref$from_date[1]), "and", closure_date(ref$to_date[1])),
-         rate = cl_loss_rate(ref$pair_id[1]))
-  })
-
-  output$closure_banner <- renderUI({
-    req(has_closure)
-    rate <- cl_loss_rate(cl_pair())
-    ref  <- cl_reference()
-    notes <- cl_notes()
-    note_line <- if (length(notes)) p(style = "margin:0.5rem 0 0;",
-      icon("circle-info", style = "margin-right:0.3rem;"),
-      closure_html(
-        "The data of ", paste(closure_date(vapply(notes, function(n) as.character(n$timepoint), "")),
-                               collapse = " and "),
-        " lacks ", length(cl_note_keys()), " dataset", if (length(cl_note_keys()) == 1) "" else "s",
-        " that the other dates have. The last table of this tab, “Which datasets the gone combinations relied on”, names them."))
-
-    if (cl_cross()) {
-      lost <- cl_num("pairs_lost")
-      ref_txt <- if (!is.null(ref) && !is.na(ref$rate))
-        sprintf(", against %.1f %% between %s, measured the same way at both", ref$rate, ref$label) else ""
-      return(div(class = "card",
-        style = "margin-bottom:1rem; border-left:4px solid #EE6677; background:#fff7f8;",
-        tags$h2(class = "card-title", style = "color: var(--coral-ink);",
-          icon("triangle-exclamation"), "Two different kinds of GBIF data"),
-        p(style = "margin-bottom:0.5rem;", closure_html(
-          "The data of ", cl_from(), " is a snapshot export, the data of ", cl_to(), " an occurrence cube. ",
-          "The cube leaves out records with coordinate problems and records saying a species was not found, ",
-          "and it places records in cells more precisely. ",
-          "<strong>Part of what this comparison shows is the change of method, not new data.</strong>")),
-        tags$ul(style = "margin-bottom:0.5rem;",
-          tags$li(closure_html("<strong>New combinations</strong> show the direction of change, more reliably at 50 km, ",
-                               "where the more precise placing hardly matters.")),
-          tags$li(closure_html("<strong>The number gone is not a measurement.</strong> ",
-            if (!is.na(rate)) sprintf("%s combinations, %.1f %% of those on %s%s.", comma(lost), rate, cl_from(), ref_txt)
-            else "")),
-          tags$li(closure_html("<strong>The age chart cannot tell new data from old here:</strong> a combination that appears ",
-                               "because a record now lands in another cell, or its name now matches, keeps the old dates of its records."))),
-        note_line))
-    }
-    if (closure_pair_flag(cl_pair(), "key_backbone_differs")) {
-      routed  <- cl_num("col_route_keys")
-      moved   <- cl_num("col_route_moved")
-      hybrids <- cl_num("hybrids_left_out")
-      ref_txt <- if (!is.null(ref) && !is.na(ref$rate))
-        sprintf(" (between %s, with the same list at both dates: %.1f %%)", ref$label, ref$rate) else ""
-      body <- if (!is.na(routed) && routed > 0) closure_html(
-        "<strong>Two naming systems, translated.</strong> GBIF changed the list it names species by between these dates: ",
-        "the data of ", cl_from(), " uses GBIF's own former list, the data of ", cl_to(), " the Catalogue of Life. ",
-        "So that every species is counted the same way at both dates, the names of ", cl_from(),
-        " were translated into the Catalogue of Life with GBIF's official conversion table: ",
-        closure_b(comma(routed)), " names, of which ", closure_b(comma(moved)), " now count as another ",
-        closure_taxonomy_name, " species, mostly where the Catalogue of Life joins two species into one. ",
-        "Names the table cannot translate keep their own match. ",
-        "Hybrids (", closure_b(comma(hybrids)), ") are left out at both dates: the former list had no entries for them, ",
-        "so all of them would look new. ",
-        "A few species that GBIF lists under two names can still show up as new although they had records before. ",
-        if (!is.na(rate)) sprintf("Of the combinations on %s, %.1f %% are gone%s.", cl_from(), rate, ref_txt) else "")
-      else closure_html(
-        "<strong>Two naming systems.</strong> GBIF changed the list it names species by between these dates: ",
-        "the data of ", cl_from(), " uses GBIF's own former list, the data of ", cl_to(), " the Catalogue of Life. ",
-        "Where the two lists name a species differently, its combinations can count as gone under one name and new under the other, ",
-        "without any change in the records. ",
-        if (!is.na(rate)) sprintf("Of the combinations on %s, %.1f %% are gone%s.", cl_from(), rate, ref_txt) else "")
-      return(div(class = "info-note",
-        style = "border-left:4px solid var(--sand); background: var(--sand-light); margin-bottom:1rem;",
-        body, note_line))
-    }
-    div(class = "info-note",
-      style = "border-left:4px solid var(--sage); margin-bottom:1rem;",
-      closure_html("<strong>Same method at both dates.</strong> Both dates are GBIF snapshots made the same way, ",
-                   "and both name species by the same list, so the numbers below compare like with like."),
-      note_line)
-  })
-
-  output$cl_res_note <- renderUI({
-    req(has_closure)
-    if (!cl_cross()) return(NULL)
-    div(class = "info-note", style = "margin-top:0.6rem; font-size:0.85rem;",
-      if (identical(cl_res(), "10km"))
-        closure_html("<strong>50 km is the safer choice here.</strong> About 4 % of the records land in a neighbouring 10 km cell ",
-                     "at the later date, because the two kinds of data round coordinates differently.")
-      else
-        closure_html("<strong>50 km.</strong> At this size the different rounding of coordinates moves about 0.9 % of the records."))
-  })
-
-  output$cl_filter_note <- renderUI({
-    req(has_closure)
-    if (!cl_filtered()) return(NULL)
-    div(class = "info-note", style = "margin-top:0.6rem; font-size:0.9rem;",
-      closure_html(closure_b(cl_group_label()),
-        ": the first row of numbers, the map of species gained or lost, the age chart and the three species tables ",
-        "count this group only. The recording-depth row and the two dataset tables count all species."))
-  })
-
-  # --- the numbers --------------------------------------------------
-  # Counts come from closure_summary, closure_group and closure_species_totals,
-  # never from the species table, which is thinned to the rows the tab lists by
-  # name. See closure_bundle().
-  output$cl_tile_gained <- renderUI({
-    req(has_closure)
-    k <- cl_counts()
-    closure_tile(closure_fmt(k$gained), "New species–cell combinations", "sage",
-      sub = paste0("a species with a record in a cell where it had none on ", cl_from(),
-                   if (!is.na(k$from) && k$from > 0)
-                     sprintf("; equal to %s of the %s combinations then", closure_pct(100 * k$gained / k$from), comma(k$from))),
-      warn = if (cl_cross()) closure_warn(
-        "Shows the direction of change, but not exactly: the later data leaves out records the earlier one cannot."))
-  })
-
-  output$cl_tile_lost <- renderUI({
-    req(has_closure)
-    k <- cl_counts()
-    closure_tile(closure_fmt(k$lost), "Species–cell combinations gone", "coral",
-      sub = paste0("a species with records in a cell on ", cl_from(), " and none there now",
-                   if (!is.na(k$from) && k$from > 0)
-                     sprintf("; %s of the combinations then", closure_pct(100 * k$lost / k$from))),
-      warn = if (cl_cross()) closure_warn(
-        "Not a measurement between these two kinds of data: most of it is the different filtering and naming at the two dates, not data going away."))
-  })
-
-  output$cl_tile_species <- renderUI({
-    req(has_closure)
-    closure_tile(closure_fmt(cl_counts()$new_species), "Species new to the data", "slate",
-      sub = paste0("records now, none anywhere on ", cl_from(), "; new to this data, not to ", country_name))
-  })
-
-  output$cl_tile_cells <- renderUI({
-    req(has_closure)
-    filled <- cl_counts()$filled
-    universe <- cl_num("cells_universe"); occupied <- cl_num("cells_occupied_to")
-    closure_tile(closure_fmt(filled), "Cells with their first records", "sand",
-      sub = if (cl_filtered()) paste0("no record of the group on ", cl_from(), ", at least one now")
-            else paste0("no record at all on ", cl_from(), ", at least one now"),
-      warn = if (!cl_filtered() && !is.na(occupied) && !is.na(universe) && occupied >= universe)
-        closure_warn("Every cell of this size now has records, so this number cannot grow further. Use the new species–cell combinations.")
-      else if (cl_cross())
-        closure_warn("Too high between these two kinds of data: a cell can get its first record because the later data places the same record in another cell."))
-  })
-
-  cl_cells <- reactive({
-    d <- cl_slice(closure_cells)
-    req(!is.null(d), nrow(d) > 0)
-    d
-  })
-  cl_bar <- reactive({
-    thr <- cl_cells()$q_frozen[1]
-    if (is.na(thr)) "—" else format(floor(thr), big.mark = ",")
-  })
-
-  output$cl_bar_caption <- renderUI({
-    req(has_closure)
-    div(class = "filter-label", style = "margin: 0 0 0.5rem;",
-      paste0("Recording depth: cells against a fixed bar of ", cl_bar(), " records (all species)"))
-  })
-
-  output$cl_tile_bar <- renderUI({
-    req(has_closure)
-    closure_tile(cl_bar(), "The bar: records per cell", "",
-      sub = paste0("a cell with this many records or fewer counts as poorly recorded; a tenth of the cells with records on ",
-                   cl_from(), " were at or below it"))
-  })
-
-  cl_bar_n <- function(status) sum(cl_cells()$bar_status == status, na.rm = TRUE)
-
-  output$cl_tile_rose <- renderUI({
-    req(has_closure)
-    closure_tile(closure_fmt(cl_bar_n("rose_above")), "Cells now above the bar", "slate",
-      sub = paste0(cl_bar(), " records or fewer on ", cl_from(), ", more now"))
-  })
-
-  output$cl_tile_fell <- renderUI({
-    req(has_closure)
-    closure_tile(closure_fmt(cl_bar_n("fell_below")), "Cells now below the bar", "coral",
-      sub = paste0("more than ", cl_bar(), " records on ", cl_from(), ", ", cl_bar(), " or fewer now"))
-  })
-
-  output$cl_tile_under <- renderUI({
-    req(has_closure)
-    closure_tile(closure_fmt(cl_bar_n("stayed_under")), "Cells below the bar at both dates", "sand",
-      sub = paste0(cl_bar(), " records or fewer at both dates; another ", comma(cl_bar_n("still_empty")),
-                   " cells have no records at either date"))
-  })
-
-  output$cl_tile_footnote <- renderUI({
-    req(has_closure)
-    k <- cl_counts()
-    off_to   <- cl_num("species_off_checklist_to")
-    off_from <- cl_num("species_off_checklist_from")
-    rel <- closure_pair_release(cl_pair_row()$from_date, cl_pair_row()$to_date)
-    closure_html(
-      if (nzchar(rel)) paste0(
-        "Species names follow ", closure_taxonomy_name, " as published on ", closure_b(rel), ", at both dates",
-        if (nzchar(closure_main_release) && closure_main_release != rel)
-          paste0("; the other tabs use the version of ", closure_main_release) else "",
-        ". "),
-      if (!is.na(k$from) && !is.na(k$to)) paste0(
-        "Species–cell combinations", cl_group_suffix(), ": ", closure_b(comma(k$from)), " on ", cl_from(),
-        ", ", closure_b(comma(k$to)), " on ", cl_to(), ". "),
-      if (!is.na(off_to)) paste0(
-        "Not counted: records whose name has no entry in ", closure_taxonomy_name, " (", comma(off_to),
-        " names in the data of ", cl_to(),
-        if (!is.na(off_from)) paste0(", ", comma(off_from), " in the data of ", cl_from()), ")."))
-  })
-
-  # --- map ----------------------------------------------------------
-  # The cells of the grid with both layers' values. Under the class / order
-  # filter, species then and now are the group's; records and the bar stay
-  # those of all species.
-  cl_map_data <- reactive({
-    d <- cl_cells()
-    out <- tibble::tibble(eeacellcode = d$eeacellcode, occ_from = d$occ_from, occ_to = d$occ_to,
-                          n_species_from = as.numeric(d$n_species_from),
-                          n_species_to = as.numeric(d$n_species_to),
-                          q_frozen = d$q_frozen, bar_status = d$bar_status)
-    if (cl_filtered()) {
-      g <- cl_group_cells()
-      i <- match(out$eeacellcode, g$eeacellcode)
-      out$n_species_from <- dplyr::coalesce(as.numeric(g$n_species_from[i]), 0)
-      out$n_species_to   <- dplyr::coalesce(as.numeric(g$n_species_to[i]), 0)
-    }
-    out$delta_species <- out$n_species_to - out$n_species_from
-    out
-  })
-
-  output$cl_map_note <- renderUI({
-    req(has_closure)
-    if (identical(input$cl_map_layer, "bar")) {
-      return(closure_html(
-        "Each cell's records (all species) against the bar of ", closure_b(cl_bar()), " records. ",
-        "Strong colours: the cell crossed the bar between the two dates. Pale colours: it stayed on the same side."))
-    }
-    closure_html(
-      "In each cell: the number of species", cl_group_suffix(), " with records on ", cl_to(),
-      " minus the number on ", cl_from(), ". Blue: more species now; red: fewer.",
-      if (!cl_filtered()) paste0(
-        " ", closure_b(comma(cl_num("cells_empty_now"))), " cells have no records at all on ", cl_to(), ": ",
-        comma(cl_num("cells_never_filled")), " had none on ", cl_from(), " either, ",
-        comma(cl_num("cells_regressed")), " had records then."))
-  })
-
-  output$cl_map <- renderLeaflet({
-    req(has_closure)
-    grid <- if (identical(cl_res(), "50km")) safe_get("grid_50km") else grid_10km
-    req(grid)
-    d <- cl_map_data()
-    bar_layer <- identical(input$cl_map_layer, "bar")
-    bar <- cl_bar(); from_lbl <- cl_from(); to_lbl <- cl_to()
-
-    map_sf <- grid |>
-      left_join(d, by = "eeacellcode") |>
-      mutate(
-        bar_cat = factor(unname(CLOSURE_BAR_LABELS[bar_status]), levels = unname(CLOSURE_BAR_LABELS)),
-        sp_cat  = closure_species_cat(coalesce(n_species_from, 0), coalesce(n_species_to, 0)),
-        layer_cat = if (bar_layer) bar_cat else sp_cat)
-
-    lv <- if (bar_layer) unname(CLOSURE_BAR_LABELS) else CLOSURE_SPECIES_LEVELS
-    cols <- if (bar_layer) unname(cl_bar_colours[names(CLOSURE_BAR_LABELS)]) else cl_species_colours
-    layer_pal <- colorFactor(palette = cols, domain = lv, levels = lv, ordered = TRUE,
-                             na.color = PAL_NODATA)
-    grp <- cl_group_label()
-
-    leaflet(map_sf) |>
-      add_basemap() |>
-      addPolygons(
-        fillColor = ~layer_pal(layer_cat), fillOpacity = 0.75,
-        weight = 0.3, color = "#bbb",
-        popup = ~paste0(
-          "<strong>Cell:</strong> ", eeacellcode,
-          "<br><strong>Species", if (!is.null(grp)) paste0(" (", htmltools::htmlEscape(grp), ")") else "",
-          ":</strong> ", comma(coalesce(n_species_from, 0)), " on ", from_lbl, ", ",
-          comma(coalesce(n_species_to, 0)), " on ", to_lbl,
-          "<br><strong>Records (all species):</strong> ", comma(coalesce(occ_from, 0)), " on ", from_lbl, ", ",
-          comma(coalesce(occ_to, 0)), " on ", to_lbl,
-          "<br><strong>Recording depth (bar ", bar, "):</strong> ",
-          ifelse(is.na(bar_cat), "—", tolower(as.character(bar_cat))))) |>
-      addLegend("bottomright", pal = layer_pal, values = ~layer_cat, opacity = 0.9,
-        title = if (bar_layer) "Recording depth" else "Species gained or lost")
-  })
-
-  output$cl_map_dl <- dl_csv(function() {
-    if (!has_closure) return(NULL)
-    d <- cl_map_data()
-    d$pair <- cl_pair(); d$resolution <- cl_res()
-    d$taxa <- cl_group_label() %||% "all species"
-    d
-  }, "gaps_filled_cells")
-
-  # --- age of the records -------------------------------------------
-  cl_period_data <- reactive({
-    m <- if (cl_filtered()) {
-      mg <- cl_slice(closure_mechanism_group)
-      mg <- mg[cl_in_group(mg$class, mg$order), , drop = FALSE]
-      mg |>
-        group_by(source_group, period, year_from, year_to) |>
-        summarise(n_pairs = sum(n_pairs), .groups = "drop")
-    } else cl_slice(closure_mechanism)
-    req(!is.null(m))
-    m |>
-      filter(source_group %in% names(CLOSURE_TYPE_LABELS)) |>
-      group_by(source_group) |>
-      mutate(type_pairs = sum(n_pairs), share = 100 * n_pairs / type_pairs) |>
-      ungroup() |>
-      mutate(period_label = closure_period_label(period, year_from, year_to))
-  })
-
-  output$cl_periods_note <- renderUI({
-    req(has_closure)
-    yr <- cl_num("mechanism_boundary_year")
-    closure_html(
-      "For each new species–cell combination", cl_group_suffix(), ": the year of the oldest record behind it. ",
-      if (!is.na(yr)) paste0("When even the oldest record was collected in ", closure_b(format(yr)), " or later, the combination ",
-                             "comes from new observations, made since ", cl_from(), ". Older records were collected long ago and ",
-                             "published only since, for example digitised museum specimens. "),
-      "A combination with records from two kinds of source counts once in each, so the kinds add up to more than “All sources”.")
-  })
-
-  output$cl_periods <- renderPlotly({
-    req(has_closure)
-    d <- cl_period_data()
-    validate(need(nrow(d) > 0 && sum(d$n_pairs) > 0, "No new combinations for this selection."))
-
-    types <- intersect(names(CLOSURE_TYPE_LABELS), unique(d$source_group))
-    type_lbl <- vapply(types, function(t)
-      paste0(CLOSURE_TYPE_LABELS[[t]], " (", comma(sum(d$n_pairs[d$source_group == t])), ")"), "")
-    per_lbl <- unique(d[order(match(d$period, names(CLOSURE_PERIOD_COLOURS))),
-                        c("period", "period_label")])
-
-    d <- d |>
-      mutate(bar = factor(unname(type_lbl[source_group]), levels = rev(unname(type_lbl))),
-             seg = factor(period_label, levels = per_lbl$period_label))
-
-    # One trace per period, in time order; white gaps between the segments.
-    p <- plot_ly(d, x = ~share, y = ~bar, color = ~seg, type = "bar", orientation = "h",
-                 colors = unname(CLOSURE_PERIOD_COLOURS[per_lbl$period]),
-                 marker = list(line = list(color = "#ffffff", width = 2)),
-                 customdata = ~comma(n_pairs),
-                 hovertemplate = paste0("%{y}<br>%{fullData.name}: %{x:.1f} %<br>",
-                                        "%{customdata} new combinations<extra></extra>")) |>
-      layout(barmode = "stack",
-             xaxis = list(title = "Share of the new combinations (%)", range = c(0, 100)),
-             yaxis = list(title = "", automargin = TRUE),
-             legend = list(orientation = "h", y = -0.28, traceorder = "normal"))
-    plotly_layout(p, dl_title = "New species–cell combinations by the age of their oldest record")
-  })
-
-  # --- class x order ----------------------------------------------------
-  output$cl_group_note <- renderUI({
-    req(has_closure)
-    closure_html(
-      "One row per class and order. “Combinations” are species–cell combinations. ",
-      "New (%) and gone (%) are the new and the gone combinations as a share of the group's combinations on ", cl_from(),
-      "; empty when the group had none then. Click a column heading to sort.")
-  })
-
-  output$cl_group_table <- renderDT({
-    req(has_closure)
-    g <- cl_slice(closure_group)
-    g <- g[cl_in_group(g$class, g$order), , drop = FALSE]
-    if (!nrow(g)) {
-      return(datatable(tibble(Message = "No group in this selection."),
-                       rownames = FALSE, options = list(dom = "t")))
-    }
-    st <- cl_slice(closure_species_totals)
-    sp <- st |>
-      group_by(class, order) |>
-      summarise(sp_now = sum(n_species[status != "lost"]),
-                sp_new = sum(n_species[status == "new"]), .groups = "drop")
-    df <- g |>
-      left_join(sp, by = c("class", "order")) |>
-      transmute(Class = closure_rank_label(class, "class"),
-                Order = closure_rank_label(order, "order"),
-                `Species now` = coalesce(sp_now, 0L), `Species new to the data` = coalesce(sp_new, 0L),
-                `Combinations then` = pairs_from, `Combinations now` = pairs_to,
-                New = pairs_gained, Gone = pairs_lost,
-                `New (%)` = fill_rate, `Gone (%)` = loss_rate) |>
-      arrange(desc(New))
-    datatable(df, extensions = "Buttons", rownames = FALSE,
-      options = list(pageLength = 15, scrollX = TRUE, dom = "Bfrtip",
-        order = list(list(6, "desc")),
-        buttons = list(list(extend = "csv", text = "Download CSV",
-                            filename = "gaps_filled_class_order"))),
-      style = "bootstrap4") |>
-      formatRound(c("Species now", "Species new to the data", "Combinations then", "Combinations now",
-                    "New", "Gone"), digits = 0, mark = ",") |>
-      formatRound(c("New (%)", "Gone (%)"), digits = 1)
-  })
-
-  # --- threatened species -------------------------------------------------
-  output$cl_threat_note <- renderUI({
-    req(has_closure)
-    st <- cl_slice(closure_species_totals)
-    st <- st[cl_in_group(st$class, st$order) & st$threat %in% closure_threat_codes, , drop = FALSE]
-    n <- function(s) sum(st$n_species[st$status == s])
-    closure_html(
-      "Red-listed species (", paste(closure_threat_codes, collapse = ", "), ")", cl_group_suffix(),
-      " with a record in at least one cell where they had none on ", cl_from(), ": ",
-      closure_b(comma(n("new"))), " are new to the data, ",
-      closure_b(comma(n("expanded"))), " have records in new cells and still in all their old ones, and ",
-      closure_b(comma(n("shifted"))), " have records in new cells but no longer in some old ones. ",
-      "Species new to the data come first.")
-  })
-
-  output$cl_threat_table <- renderDT({
-    req(has_closure)
-    d <- cl_slice(closure_species)
-    if (!is.null(d)) {
-      d <- d[cl_in_group(d$class, d$order) & d$threatStatus_redlist %in% closure_threat_codes &
-               d$cells_gained > 0, , drop = FALSE]
-    }
-    if (is.null(d) || !nrow(d)) {
-      return(datatable(tibble(Message = "No red-listed species gained cells in this selection."),
-                       rownames = FALSE, options = list(dom = "t")))
-    }
-    status_lbl <- c(new = "New to the data", expanded = "New cells, none gone",
-                    shifted = "New cells, some gone")
-    df <- d |>
-      mutate(st_rank = match(status, names(status_lbl))) |>
-      arrange(st_rank, desc(cells_gained)) |>
-      transmute(Species = backbone_scientificName,
-                Class = closure_rank_label(class, "class"),
-                Order = closure_rank_label(order, "order"),
-                `Red list` = factor(threatStatus_redlist, levels = closure_threat_codes),
-                `What changed` = factor(unname(status_lbl[status]), levels = unname(status_lbl)),
-                `Cells then` = cells_from, `Cells now` = cells_to, `New cells` = cells_gained)
-    df$Ref <- taxon_ref(df$Species)
-    datatable(df, extensions = "Buttons", rownames = FALSE, escape = FALSE,
-      options = list(pageLength = 10, scrollX = TRUE, dom = "Bfrtip", ordering = TRUE,
-        order = list(),
-        buttons = list(list(extend = "csv", text = "Download CSV",
-                            filename = "gaps_filled_threatened"))),
-      style = "bootstrap4")
-  })
-
-  # --- species that lost cells ------------------------------------------
-  output$cl_species_note <- renderUI({
-    req(has_closure)
-    closure_html(
-      "Species", cl_group_suffix(), " with no record now in at least one cell where they had records on ", cl_from(), ". ",
-      "The table is complete for species that only lost cells and for red-listed species",
-      if (!is.na(closure_species_top_n))
-        paste0(". Species that also gained cells are listed when they are among the ", comma(closure_species_top_n),
-               " species with the most cells gone or the most new cells. ")
-      else ". ",
-      if (cl_cross())
-        paste0('<span style="color: var(--coral-ink);">Between these two kinds of data, most of this list is names that the two ',
-               "dates resolve differently (aggregates, varieties and subspecies especially), not species losing ground.</span>")
-      else
-        "A species can lose cells because records were re-identified as another species, or because a dataset is missing, not only because it disappeared.")
-  })
-
-  output$cl_species_table <- renderDT({
-    req(has_closure)
-    d <- cl_slice(closure_species)
-    if (!is.null(d)) {
-      d <- d[cl_in_group(d$class, d$order) & d$status %in% c("lost", "contracted", "shifted") &
-               d$cells_lost > 0, , drop = FALSE]
-    }
-    if (is.null(d) || !nrow(d)) {
-      return(datatable(tibble(Message = "No species lost cells in this selection."),
-                       rownames = FALSE, options = list(dom = "t")))
-    }
-    status_lbl <- c(lost = "No records now", contracted = "Cells gone, none new",
-                    shifted = "New cells, some gone")
-    df <- d |>
-      arrange(desc(cells_lost)) |>
-      transmute(Species = backbone_scientificName,
-                Class = closure_rank_label(class, "class"),
-                Order = closure_rank_label(order, "order"),
-                `Red list` = ifelse(is.na(threatStatus_redlist) | threatStatus_redlist == "", "",
-                                    threatStatus_redlist),
-                `What changed` = unname(status_lbl[status]),
-                `Cells then` = cells_from, `Cells now` = cells_to, `Cells gone` = cells_lost)
-    df$Ref <- taxon_ref(df$Species)
-    datatable(df, extensions = "Buttons", rownames = FALSE, escape = FALSE,
-      options = list(pageLength = 10, scrollX = TRUE, dom = "Bfrtip",
-        order = list(list(7, "desc")),
-        buttons = list(list(extend = "csv", text = "Download CSV",
-                            filename = "gaps_filled_lost_cells"))),
-      style = "bootstrap4")
-  })
-
-  # --- datasets -----------------------------------------------------
-  # One table per side: the new combinations with the later date's records,
-  # the gone combinations with the earlier date's.
-  cl_dataset_dt <- function(d, side, file, notes = NULL) {
-    if (is.null(d) || !nrow(d)) {
-      return(datatable(tibble(Message = "No dataset data for this selection."),
-                       rownames = FALSE, options = list(dom = "t")))
-    }
-    title <- if ("title" %in% names(d)) d$title else rep(NA_character_, nrow(d))
-    title <- ifelse(is.na(title) | title == "", d$datasetkey, title)
-    lbl <- if (side == "new") c("Combinations it adds to", "Share of all new (%)",
-                                "Only from this dataset", "Share of all new, only from it (%)")
-           else c("Combinations it had records for", "Share of all gone (%)",
-                  "Only from this dataset", "Share of all gone, only from it (%)")
-    df <- tibble::tibble(
-      Dataset = sprintf('<a href="https://www.gbif.org/dataset/%s" target="_blank" rel="noopener">%s</a>',
-                        d$datasetkey, htmltools::htmlEscape(title)),
-      Publisher = htmltools::htmlEscape(if ("publisher" %in% names(d)) coalesce(d$publisher, "") else ""),
-      `Kind of source` = unname(CLOSURE_TYPE_LABELS[d$source_group]),
-      a = d$touched, b = d$touched_pct, c = d$vanish_if_dropped, e = d$vanish_pct)
-    names(df)[4:7] <- lbl
-    if (!is.null(notes)) df$Note <- notes
-    df <- df[order(-df[[lbl[3]]], -df[[lbl[1]]]), , drop = FALSE]
-    datatable(df, extensions = "Buttons", rownames = FALSE, escape = FALSE,
-      options = list(pageLength = 10, scrollX = TRUE, dom = "Bfrtip", order = list(),
-        buttons = list(list(extend = "csv", text = "Download CSV", filename = file))),
-      style = "bootstrap4") |>
-      formatRound(lbl[c(1, 3)], digits = 0, mark = ",") |>
-      formatRound(lbl[c(2, 4)], digits = 2)
-  }
-
-  output$cl_dataset_note <- renderUI({
-    req(has_closure)
-    closure_html(
-      "“Combinations it adds to”: new species–cell combinations that this dataset has at least one record for. ",
-      "“Only from this dataset”: new combinations that no other dataset has a record for; without the dataset they would not be new. ",
-      "The shares are of all ", comma(cl_num("pairs_gained")), " new combinations and do not add up to 100 %, ",
-      "because a combination can have records from several datasets. All species.")
-  })
-
-  output$cl_dataset_table <- renderDT({
-    req(has_closure)
-    cl_dataset_dt(cl_slice(closure_datasets), "new", "gaps_filled_datasets_new")
-  })
-
-  output$cl_dataset_lost_note <- renderUI({
-    req(has_closure)
-    lost <- cl_num("pairs_lost")
-    base <- closure_html(
-      "Counted from the data of ", cl_from(), ". ",
-      "“Combinations it had records for”: gone combinations that this dataset had at least one record for. ",
-      "“Only from this dataset”: gone combinations that no other dataset had a record for. ",
-      "The shares are of all ", comma(lost), " gone combinations. All species.")
-    notes <- cl_notes()
-    if (!length(notes)) return(base)
-    d <- cl_slice(closure_datasets_lost)
-    k <- cl_note_keys()
-    alone <- if (is.null(d)) 0 else sum(d$vanish_if_dropped[d$datasetkey %in% k])
-    tagList(base,
-      lapply(notes, function(n) p(style = "margin:0.5rem 0 0;", closure_html(
-        "<strong>Data of ", closure_date(n$timepoint), ".</strong> ", htmltools::htmlEscape(n$text)))),
-      p(style = "margin:0.5rem 0 0;", closure_html(
-        "Their combinations count as gone in this comparison: ", closure_b(comma(alone)), " of the ", comma(lost),
-        " gone combinations (", closure_pct(if (!is.na(lost) && lost > 0) 100 * alone / lost else NA_real_),
-        ") relied on them alone. The table marks them.")))
-  })
-
-  output$cl_dataset_lost_table <- renderDT({
-    req(has_closure)
-    d <- cl_slice(closure_datasets_lost)
-    notes <- cl_notes()
-    nt <- NULL
-    if (!is.null(d) && length(notes)) {
-      nt <- rep("", nrow(d))
-      for (n in notes) nt[d$datasetkey %in% n$datasets] <- paste("Missing from the data of", closure_date(n$timepoint))
-    }
-    cl_dataset_dt(d, "gone", "gaps_filled_datasets_gone", notes = nt)
-  })
 }
 
 shinyApp(ui, server)

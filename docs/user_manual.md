@@ -57,15 +57,17 @@ depend on a single publisher simply haven't had a second contributor yet.
 
 ## The tabs, one by one
 
-The dashboard has ten views. Most tabs carry an **"About this tab"** expander and a short
-plain‑language summary at the top; this section mirrors and extends those.
+The dashboard has nine tabs. Most tabs carry an **"About this tab"** expander and a short
+plain‑language summary at the top; this section mirrors and extends those. How the gaps have
+filled between dates is not a tab of its own: see the end of this section.
 
 ### Overview
 
 The landing page. Headline totals (occurrences, species in GBIF, year range, number of
 10 km cells) and four gap summaries — Spatial, Temporal, Taxonomic, Threatened — each with
 a link straight to the detailed tab. A **"Last 12 months in review"** row highlights recent
-activity (records *dated* in the last 12 months, by observation date). The **"Methods,
+activity (records *dated* in the last 12 months, by observation date), and the card **How
+the gaps have filled** ends the page (see *Gaps filled* below). The **"Methods,
 limitations & glossary"** expander here is the canonical reference for how every figure is
 produced.
 
@@ -191,13 +193,31 @@ Every dataset behind the dashboard, resolved to the exact GBIF‑published editi
 to confirm exactly which edition of each list (Red List, GRIIS, sensitive species, taxonomy)
 a given run used.
 
-### Gaps filled
+### Gaps filled: "See how the gaps have filled"
 
-*A deployment can hide the tab (`GAP_FINDER_SHOW_GAPS_FILLED=false`).*
+*A deployment can hide all of it (`GAP_FINDER_SHOW_GAPS_FILLED=false`).*
 
 What changed in GBIF's data for Sweden between two dates. Each date is a complete copy of
 GBIF's data for Sweden as it stood that day: 1 January 2021, 1 January 2024 and 1 October
-2026. The tab compares two of them.
+2026. These copies are separate from the occurrence cube the rest of the app shows, so their
+numbers do not add up with the numbers next to them.
+
+**Where it is.** A card at the end of the **Overview** gives the headline numbers. Five tabs
+end with a section **See how the gaps have filled**, closed until you open it:
+
+| Tab | The section shows | Its choices |
+|---|---|---|
+| Spatial | map of species gained or lost, or of recording depth; cells against the low-data bar | dates, 10/50 km, class and order (as in Dyntaxa); follows the tab's coverage area |
+| Taxonomic | gains and losses by class and order; species that lost cells | dates, 10/50 km; follows the tab's kingdom → order filters |
+| Concern → Threatened | threatened species in new cells | dates, 10/50 km, red-list category; follows the tab's kingdom → order filters |
+| Temporal | how old the records behind the new combinations are | dates, 10/50 km; follows the tab's kingdom → order filters |
+| Publishers | which datasets the new, or the gone, combinations come from | dates, 10/50 km, new or gone; all species |
+
+Each section has its own dates. A link on the Overview card opens the section with the
+card's dates. One line at the top of every section names the two dates, what kind of
+comparison they make, missing datasets and the group counted, and links to **How the numbers
+are counted** on the Data & sources tab. Family, scope and the year range of a tab do not
+apply in its section: the numbers come by class and order only.
 
 **The unit: a species–cell combination.** One species with at least one record in one grid
 cell (10 km × 10 km, or 50 km × 50 km). A species recorded in 100 cells gives 100
@@ -209,77 +229,72 @@ combinations.
 - **Gone combination:** the species had records in the cell at the earlier date and has none
   there at the later date.
 
-**First row of numbers** (follows the class and order filter):
+**Overview card** (10 km cells):
 
-- **New species–cell combinations:** how many new combinations, and what share that is of
-  all combinations at the earlier date.
-- **Species–cell combinations gone:** how many gone combinations, and their share of all
-  combinations at the earlier date.
+- **New species–cell combinations:** how many new combinations, their share of all
+  combinations at the earlier date, and how many are gone.
 - **Species new to the data:** species with records at the later date and none anywhere at
-  the earlier date. New to this data, not to Sweden.
+  the earlier date, and how many of them are red-listed. New to this data, not to Sweden.
 - **Cells with their first records:** cells with no record at the earlier date and at least
-  one at the later date (of the chosen group, when one is chosen).
+  one at the later date.
 
-**Second row: recording depth** (always all species):
+**Spatial section.** *Map — species gained or lost:* in each cell, the number of species at
+the later date minus the number at the earlier date (blue: more species now, red: fewer).
+*Map — recording depth:* each cell against the bar; strong colours crossed the bar between
+the two dates, pale colours stayed on the same side. The bar is a fixed number of records
+per cell, set at the earlier date: a tenth of the cells that had records then had this many
+or fewer. A cell with this many records or fewer counts as poorly recorded; one with no
+records counts as below the bar. The same bar is used at both dates, so a cell crosses it
+only when its own number of records changes. Next to the map: **cells now above the bar**,
+**cells now below the bar** and **cells below the bar at both dates** (cells with no records
+at either date are counted apart). Records and the bar count all species, whatever class or
+order is chosen.
 
-- **The bar: records per cell.** A fixed number of records, set at the earlier date: a tenth
-  of the cells that had records then had this many or fewer. A cell with this many records or
-  fewer counts as poorly recorded. The same bar is used at both dates, so a cell crosses it
-  only when its own number of records changes. A cell with no records counts as below it.
-- **Cells now above the bar:** at or below the bar at the earlier date, above it now.
-- **Cells now below the bar:** above the bar at the earlier date, at or below it now.
-- **Cells below the bar at both dates.** Cells with no records at either date are counted
-  apart.
-
-Under the numbers: the version of Dyntaxa both dates were compared with (it can be older
-than the version the other tabs use), the number of combinations at each date, and how many
-names in the data have no entry in Dyntaxa. Records under those names are not counted.
-
-**Map.** *Species gained or lost:* in each cell, the number of species at the later date
-minus the number at the earlier date (blue: more species now, red: fewer). *Recording
-depth:* each cell against the bar; strong colours crossed the bar between the two dates,
-pale colours stayed on the same side.
-
-**How old are the records behind the new combinations?** For each new combination, the year
-of its oldest record, shown for each kind of source: reporting platforms (open websites and
-apps where anyone can report), monitoring and surveys (monitoring programmes, inventories,
-surveys and sampling series, DNA-based ones included), collections (museum and herbarium
-specimens) and other sources. When even the oldest record was collected in the year of the
-earlier date or later, the combination comes from new observations. Older records were
-collected long ago and published only since, for example digitised museum specimens. A
-combination with records from two kinds of source counts once in each, so the kinds add up
-to more than "All sources".
-
-**Tables.**
+**Taxonomic section.**
 
 - **Gains and losses by class and order:** for each group, the species now, the species new
   to the data, the combinations at each date, the new and the gone combinations, and both as
   a share of the group's combinations at the earlier date.
-- **Threatened species in new cells:** red-listed species (CR, EN, VU, NT) with at least one
-  new cell: new to the data, new cells with none gone, or new cells with some gone.
 - **Species that lost cells:** complete for species that only lost cells and for red-listed
   species. Species that also gained cells are listed when they are among the 1,000 with the
   most cells gone or the most new cells.
-- **Which datasets the new combinations come from:** "Combinations it adds to" counts the new
-  combinations the dataset has at least one record for; "Only from this dataset" counts the
-  new combinations no other dataset has a record for, which would not be new without it.
-- **Which datasets the gone combinations relied on:** the same, counted from the data of the
-  earlier date.
+
+**Concern → Threatened section. Threatened species in new cells:** red-listed species (CR,
+EN, VU, NT, or one category) with at least one new cell: new to the data, new cells with
+none gone, or new cells with some gone.
+
+**Temporal section. How old are the records behind the new combinations?** For each new
+combination, the year of its oldest record, shown for each kind of source: reporting
+platforms (open websites and apps where anyone can report), monitoring and surveys
+(monitoring programmes, inventories, surveys and sampling series, DNA-based ones included),
+collections (museum and herbarium specimens) and other sources. When even the oldest record
+was collected in the year of the earlier date or later, the combination comes from new
+observations. Older records were collected long ago and published only since, for example
+digitised museum specimens. A combination with records from two kinds of source counts once
+in each, so the kinds add up to more than "All sources".
+
+**Publishers section.** *New:* "Combinations it adds to" counts the new combinations the
+dataset has at least one record for; "Only from this dataset" counts the new combinations no
+other dataset has a record for, which would not be new without it. *Gone:* the same for the
+gone combinations, counted from the data of the earlier date; datasets missing from a date
+are marked.
 
 **Two naming systems.** GBIF names records by a reference list of species. The data of
 1 January 2021 and 1 January 2024 use GBIF's own former list, the data of 1 October 2026 the
-Catalogue of Life. The tab counts species as Dyntaxa species at both dates. For two dates on
+Catalogue of Life. Species are counted as Dyntaxa species at both dates. For two dates on
 either side of the change, the names of the earlier date are translated into the Catalogue
 of Life with GBIF's official conversion table, so the same species is counted the same way
 at both dates. Names the table cannot translate keep their own match. Hybrids are left out
 at both dates: the former list had no entries for them, so all of them would look new. A few
 species that GBIF lists under two names can still show up as new although they had records
-before. The note at the top of the tab gives the numbers for the pair shown.
+before. The line at the top of each section gives the numbers for the pair shown; the text on
+Data & sources gives them for every pair, with the version of Dyntaxa the dates were compared
+with and the names in the data that have no entry in Dyntaxa.
 
 **Reading rule.** Read a group's gains next to its losses. A combination can be gone because
 records were re-identified as another species, or because a dataset was withdrawn,
 republished or is missing from one of the two dates, not only because a species disappeared.
-The tab names datasets missing from a date (four NRM collection datasets are missing from the
+Datasets missing from a date are named (four NRM collection datasets are missing from the
 data of 1 October 2026).
 
 ---

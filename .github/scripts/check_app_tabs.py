@@ -8,11 +8,12 @@ The app's page answers as soon as R has read app.R. Its server code, and with it
 bundle, only runs when a browser connects, and a tab only renders when it is opened. So
 this opens each tab of the main tab set, and each tab of a tab set inside it, and checks
 that the tab comes to rest, shows no error, and that none of its plots, maps and tables
-stays empty. The app leaves an output empty when the bundle lacks the table behind it. A
+stays empty. A tab's "See how the gaps have filled" section is closed until it is opened,
+and only then draws its outputs, so the check opens each section and checks the tab again. The app leaves an output empty when the bundle lacks the table behind it. A
 text or a number that stays empty is counted on the tab's line and does not fail the
 check: some are empty until a filter is chosen.
 
-Prints one line per tab. A line that starts with "PROBLEM: " names something that failed;
+Prints one line per tab and per section. A line that starts with "PROBLEM: " names something that failed;
 the exit status is 1 if there is one, otherwise 0. Called by check_app_image.sh.
 
 Needs Playwright (pip install -r .github/scripts/requirements.txt) and a browser:
@@ -46,16 +47,19 @@ def problem(text):
 
 
 # Shiny marks the page while the server is working and an output while it is being
-# redrawn. Outputs on tabs that are not open keep that mark, so only visible ones count.
+# redrawn. Outputs on tabs that are not open keep that mark, and so do outputs in a closed
+# section (<details>), which the browser may still lay out: only visible ones count.
 BUSY = """() => document.documentElement.classList.contains('shiny-busy') ||
-  [...document.querySelectorAll('.recalculating')].some(e => e.offsetWidth || e.offsetHeight)"""
+  [...document.querySelectorAll('.recalculating')]
+    .some(e => (e.offsetWidth || e.offsetHeight) && !e.closest('details:not([open])'))"""
 
 # What the open tab shows: its outputs, the ones that failed and the ones that are empty.
 # A validation message ("select a species first") is the app's own text, not a failure.
 # A plot or map that failed has its message in an element of its own, right after the
 # output; such an output counts as failed, not as empty.
 STATE = """() => {
-  const vis = e => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
+  const vis = e => !e.closest('details:not([open])') &&
+    !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
   const pane = [...document.querySelectorAll('.tab-content > .tab-pane.active')].find(vis) || document.body;
   const outputs = [...pane.querySelectorAll('.shiny-bound-output')].filter(vis);
   const failed = e => !!e.nextElementSibling && e.nextElementSibling.classList.contains('shiny-output-error');
@@ -82,6 +86,18 @@ SUBTABS = """() => {
   const open = a => a.classList.contains('active') || a.parentElement.classList.contains('active');
   return [...pane.querySelectorAll('ul.nav[data-tabsetid] a[data-value]')].filter(a => vis(a) && !open(a))
     .map(a => ['ul.nav[data-tabsetid="' + a.closest('ul').dataset.tabsetid + '"]', a.dataset.value]);
+}"""
+
+
+# The "See how the gaps have filled" sections of the open tab that are still closed:
+# <details> elements whose outputs draw only when opened. The method text on Data &
+# sources is a <details> too, but holds no outputs.
+SECTIONS = """() => {
+  const vis = e => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
+  const pane = [...document.querySelectorAll('.tab-content > .tab-pane.active')].find(vis);
+  if (!pane) return [];
+  return [...pane.querySelectorAll('details.gf-section:not(.gf-method)')]
+    .filter(d => !d.open && vis(d.querySelector('summary'))).map(d => d.id);
 }"""
 
 
@@ -123,6 +139,22 @@ def check_tab(page, label):
     return True
 
 
+def open_sections(page, label):
+    """Opens each closed section of the open tab and checks the tab again. Returns the
+    number of sections opened and False when the app can do no more."""
+    opened = 0
+    for sid in page.evaluate(SECTIONS):
+        try:
+            page.click(f"details#{sid} > summary", timeout=20_000)
+        except Exception as e:
+            problem(f"tab {label} > {sid}: could not be opened ({str(e).splitlines()[0][:120]})")
+            continue
+        opened += 1
+        if not check_tab(page, f"{label} > {sid}"):
+            return opened, False
+    return opened, True
+
+
 def main():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel=CHANNEL) if CHANNEL else pw.chromium.launch()
@@ -146,7 +178,7 @@ def main():
         tabs = page.evaluate("""() => [...document.querySelectorAll('#main_tabs a[data-value]')]
           .filter(a => a.offsetWidth || a.offsetHeight).map(a => a.dataset.value)""")
         print(f"{page.title()}: {len(tabs)} tabs", flush=True)
-        opened, alive = 0, True
+        opened, sections, alive = 0, 0, True
         for tab in tabs:
             if not alive:
                 break
@@ -157,6 +189,9 @@ def main():
                 continue
             alive = check_tab(page, tab)
             opened += 1
+            if alive:
+                n, alive = open_sections(page, tab)
+                sections += n
             for tabset, sub in (page.evaluate(SUBTABS) if alive else []):
                 try:
                     page.click(f'{tabset} a[data-value="{sub}"]', timeout=20_000)
@@ -165,11 +200,14 @@ def main():
                     continue
                 alive = check_tab(page, f"{tab} > {sub}")
                 opened += 1
+                if alive:
+                    n, alive = open_sections(page, f"{tab} > {sub}")
+                    sections += n
                 if not alive:
                     break
         if not tabs:
             problem("the tab set has no tabs")
-        print(f"{opened} tabs opened, {len(problems)} problems", flush=True)
+        print(f"{opened} tabs opened, {sections} sections opened, {len(problems)} problems", flush=True)
         browser.close()
 
 

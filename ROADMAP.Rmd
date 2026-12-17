@@ -64,14 +64,16 @@ The full pipeline runs end-to-end for Sweden, and the dashboard is live with nin
 | App loader (11) | ✅ | Bundles the pre-computed files for the app (pure loader) |
 | Reconciliation guardrail (12) | ✅ | Asserts headline numbers agree across layers; runs in `tar_make()` |
 | Metrics snapshot (13) | ✅ | Refreshes `docs/metrics.md` from the output tables |
-| Time points (04b, 14) | 🚧 | Historical snapshot cubes + gap closure for the Gaps filled tab (`run_timepoint.R`) |
+| Time points (04b, 14) | 🚧 | Historical snapshot cubes + gap closure for the Gaps filled sections (`run_timepoint.R`) |
 | `targets` DAG | ✅ | Full `tar_make()` |
 | Config system | ✅ | Country-aware `configs/config_{CC}.yml`, shared grids |
 
 **Live dashboard tabs:** Overview · Priorities · Spatial · Temporal · Taxonomic ·
 **Species of Concern** (Threatened / Invasive / Sensitive sub-tabs) · Publishers ·
-Record Types · Data & Sources. A tenth tab, **Gaps filled**, is built and comes with the
-next release; until then it is on the test server (image `:test`) for review.
+Record Types · Data & Sources. **Gaps filled** is built and comes with a later release: a
+card on the Overview and a section “See how the gaps have filled” on the Spatial,
+Taxonomic, Concern, Temporal and Publishers tabs. Until then it is on the test server
+(image `:test`) for review.
 
 Also live: a **persona "start here"** entry that jumps users to the tabs relevant to their
 role; **DOI + citation** for every dataset on the Data & Sources tab; selectable
@@ -94,8 +96,9 @@ Species Registry + Sensitive Species List, unified via `in_dyntaxa`, `is_invasiv
   every tab (*Build deps image*); every Tuesday *Weekly status* checks the live app, the
   GBIF API and the checklists the pipeline reads.
 - **Data:** the GBIF cubes of 29 July 2026; the refresh is next (Part 2, A).
-- **Gaps filled:** built and reviewed; on the test server for a second review, then in the
-  next release (v1.2.0) with the July data and the taxon-matching fixes.
+- **Gaps filled:** built and reviewed; after the colleagues' first feedback (17 December
+  2026: too many panels in one tab) its panels moved into sections of the tabs they belong
+  to. On the test server for review; it goes live once the cubes are refreshed.
 - **Norway:** scaffolded (`config_NO.yml`, feature flags); not yet re-run against the
   current pipeline.
 - **Disclaimer:** Built with AI assistance (Anthropic's Claude).
@@ -110,7 +113,9 @@ Species Registry + Sensitive Species List, unified via `in_dyntaxa`, `is_invasiv
   year stays selectable, so a series does not end in a misleading drop.
 - **Lowest taxonomic level:** family, as a filter (class → order → family) on the existing
   tables; there is no family × cell layer. Most tabs take family from the Catalogue of Life
-  (the cube); Gaps filled takes it from Dyntaxa, its key space.
+  (the cube); Gaps filled takes it from Dyntaxa, its key space. So its sections follow the
+  kingdom to order filters of the Taxonomic, Concern and Temporal tabs, which name groups as
+  Dyntaxa does, and the Spatial section has a class and order choice of its own.
 - **Invasive species** are shown at species level; order and family summaries say little
   for them.
 - **Filters:** every filter has an explicit "All" / reset.
@@ -147,8 +152,10 @@ Ordered from next up down to exploratory ideas.
   2021-01-01, 2024-01-01 and 2026-10-01, compared snapshot with snapshot; the snapshot and
   the cube of the same moment are compared once, as the bridge (script 15). Reviewed on
   17 November 2026 and rebuilt on that basis: source types, periods of the records, losses
-  by dataset, a class → order filter and the low-data bar held fixed. On the test server
-  (image `:test`) until the release. Pairs across GBIF's switch of taxonomy are counted
+  by dataset, a class → order filter and the low-data bar held fixed. On 17 December 2026,
+  after the colleagues' first feedback, the tab became an Overview card and five sections
+  “See how the gaps have filled”, each with its own dates. On the test server (image
+  `:test`) until the release, which waits for the refreshed cubes. Pairs across GBIF's switch of taxonomy are counted
   through GBIF's mapping to the Catalogue of Life, hybrids left out. Open before it: a second
   review of the plain-language texts; species that GBIF files under two Catalogue of Life
   names (e.g. *Lycaena hippothoe*, *Botrychium multifidum*) still show up as new.

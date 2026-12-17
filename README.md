@@ -36,14 +36,14 @@ gbif_gap_finder/
 │   ├── config_SE.yml           # Sweden configuration
 │   ├── config_NO.yml           # Norway configuration
 │   ├── config_template.yml     # Template for new countries
-│   └── dataset_types_SE.csv    # Source type of every dataset (Gaps filled tab)
+│   └── dataset_types_SE.csv    # Source type of every dataset (Gaps filled sections)
 ├── R/
 │   ├── globals.R               # Config, paths, constants, shared utilities
 │   ├── packages.R              # Package management (required / optional / app)
 │   ├── report_helpers.R        # Bundle path + header stamp for the summary report
 │   ├── eea_grid.R              # EEA grid cell codes from coordinates (time points)
 │   ├── historic_io.R           # Reading historical snapshot deliveries (time points)
-│   ├── closure.R               # Gap-closure arithmetic (Gaps filled tab)
+│   ├── closure.R               # Gap-closure arithmetic (Gaps filled sections)
 │   ├── timepoint_io.R          # Locating and reading time points (scripts 14 and 15)
 │   └── bridge.R                # Snapshot-against-cube comparison (script 15)
 ├── scripts/
@@ -322,7 +322,7 @@ The Gap Finder app reads these per-scope files directly, so scope switching in t
 6. Run the pipeline from script 01
 7. After the first verified run, set `parameters.taxonomic.crosswalk_baseline` from
    `col_crosswalk_validation.md` so later runs are checked against it
-8. For the Gaps filled tab (time points, script 14), type your datasets in
+8. For the Gaps filled sections (time points, script 14), type your datasets in
    `configs/dataset_types_{CC}.csv` (columns `datasetkey`, `type`; types `platform`, `monitoring`,
    `collection`, `other`). A dataset missing from the list counts as `other`. When the time
    points span GBIF's switch from its former backbone to the Catalogue of Life, download
@@ -448,7 +448,7 @@ by hand on that branch (Actions → *Build deps image* → Run workflow → Use 
 | `GBIF_GAP_COUNTRY` | baked at build | Selects the bundle at `data/{CC}/shiny_data.rds` |
 | `GAP_FINDER_VERSION` | baked at build | Shown in the About panel; `dev` when unset |
 | `GAP_FINDER_BASEMAP` | `Esri.WorldGrayCanvas` | Any `leaflet.providers` name. An unknown name warns and falls back rather than rendering a blank map. Do not use a `CartoDB.*` provider: CARTO raster basemaps now require an API key and render an "API KEY REQUIRED" watermark |
-| `GAP_FINDER_SHOW_GAPS_FILLED` | `true` | `false` hides the **Gaps filled** tab; the closure data stays in the bundle either way. `Rscript tools/preview_gaps_filled.R` shows the tab locally, on the shipped bundle plus the tables of script 14 |
+| `GAP_FINDER_SHOW_GAPS_FILLED` | `true` | `false` hides the **Gaps filled** numbers: the “See how the gaps have filled” sections on the Spatial, Taxonomic, Concern, Temporal and Publishers tabs, the Overview card and their explanation on Data & sources. The closure data stays in the bundle either way. `Rscript tools/preview_gaps_filled.R` shows them locally, on the shipped bundle plus the tables of script 14 |
 
 Run it locally:
 

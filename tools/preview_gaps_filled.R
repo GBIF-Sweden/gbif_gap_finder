@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 # ============================================================================
-# tools/preview_gaps_filled.R - look at the Gaps filled tab before a release
+# tools/preview_gaps_filled.R - look at the Gaps filled sections before a release
 # ============================================================================
 # Adds the closure tables of data/{CC}/proc/closure to a copy of the bundle the
 # app ships with, and starts the app from a temporary folder with the tab
@@ -65,6 +65,6 @@ rm(bundle)
 cli_progress_done()
 
 Sys.setenv(GAP_FINDER_SHOW_GAPS_FILLED = "true", GBIF_GAP_COUNTRY = COUNTRY_CODE)
-cli_alert_success("{length(cb$pairs)} pair{?s}: {.val {cb$pairs}}. Open the {.strong Gaps filled} tab; stop with Ctrl+C.")
+cli_alert_success("{length(cb$pairs)} pair{?s}: {.val {cb$pairs}}. Open the card on the Overview or a section {.strong See how the gaps have filled}; stop with Ctrl+C.")
 shiny::runApp(preview_dir, port = as.integer(Sys.getenv("PORT", "3939")),
               launch.browser = TRUE)

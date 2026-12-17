@@ -8,7 +8,41 @@
 
 ## Unreleased — Gaps filled, after the review
 
-The tab shows by default; `GAP_FINDER_SHOW_GAPS_FILLED=false` hides it.
+The sections and the Overview card show by default; `GAP_FINDER_SHOW_GAPS_FILLED=false`
+hides them.
+
+### Changed after the colleagues' first feedback (17 December 2026)
+
+- **No separate tab: sections “See how the gaps have filled”.** The tab held too many
+  panels. Its panels now sit at the end of the tabs they belong to, in sections that are
+  closed until opened, each with its own dates and a header like the other card titles:
+  - **Spatial:** the map of species gained or lost and of recording depth, with the cells
+    against the low-data bar (the bar itself in the caption). It has its own class → order
+    choice and follows the tab's coverage area (Land + sea, Land only, Sea only).
+  - **Taxonomic:** gains and losses by class and order, and the species that lost cells.
+  - **Concern → Threatened:** threatened species in new cells, with a red-list category
+    choice.
+  - **Temporal:** how old the records behind the new combinations are.
+  - **Publishers:** the datasets of the new or of the gone combinations, one table with a
+    switch.
+  The Taxonomic, Concern and Temporal sections follow the tab's kingdom → order filters:
+  those tabs name groups as Dyntaxa does, like the closure tables. Family, scope and the
+  year range do not apply, and each section says so.
+- **Overview card** “How the gaps have filled”, at the end of the Overview: new combinations (with those gone),
+  species new to the data (with the red-listed ones) and cells with their first records,
+  at 10 km, with its own dates; its links open each section with the same dates.
+- **Data & sources: “How the numbers in ‘See how the gaps have filled’ are counted”**,
+  the tab's expander moved to one place, with every pair compared, the Dyntaxa release of
+  the dates, the names not in Dyntaxa per date and the missing datasets. Each section and
+  the card carry one line on the pair and a link there.
+- `tools/test_gaps_filled_tab.R` tests the card and the five sections (the taxonomy
+  filters, the coverage area, the links); `BUNDLE=<shiny_data.rds>` runs it on a shipped
+  bundle instead of the CSVs of script 14.
+- **Card titles** on every tab are a little bigger (1.28 → 1.4 rem), for clearer headers.
+- `.github/scripts/check_app_tabs.py` opens each section and checks the tab again; its last
+  line counts the sections too (“11 tabs opened, 5 sections opened, 0 problems”). Outputs in
+  a closed section do not count: the browser may lay them out, but Shiny draws them only
+  once the section is open.
 
 ### Added
 
@@ -21,7 +55,7 @@ The tab shows by default; `GAP_FINDER_SHOW_GAPS_FILLED=false` hides it.
   rest by their main record type).
 - **Script 14:** losses by dataset (which datasets the lost pairs rested on), and per class
   × order tables of cells and periods for the tab's filter.
-- **The tab, rebuilt on the review:** tiles for pairs gained and lost, species newly
+- **Gaps filled, rebuilt on the review** (in sections since 17 December, see above): tiles for pairs gained and lost, species newly
   recorded and cells filled, plus a row for cells against the low-data bar (rose above,
   fell below, stayed under); a map of the change in species or of the bar; the age of the
   records behind the gain, by period and source type; gains and losses of every class ×
@@ -30,7 +64,7 @@ The tab shows by default; `GAP_FINDER_SHOW_GAPS_FILLED=false` hides it.
   periods and the species tables. The banner names a pair whose ends use different GBIF
   taxonomies, and `parameters.closure.timepoint_notes` names the datasets a time point
   lacks (four NRM collection datasets in the snapshot of 1 October 2026).
-- `tools/preview_gaps_filled.R` shows the tab on the shipped bundle plus the tables of
+- `tools/preview_gaps_filled.R` shows Gaps filled on the shipped bundle plus the tables of
   script 14, without a data release.
 - **Test image for the test server** (`.github/workflows/publish-test-image.yml`): a push to
   the branch `test-server` builds `ghcr.io/gbif-sweden/gap-finder:test` and
@@ -57,7 +91,7 @@ The tab shows by default; `GAP_FINDER_SHOW_GAPS_FILLED=false` hides it.
 - **The Dyntaxa release of the compared dates:** script 11 reads it from each time point's
   `reference_version.yml` (`closure_reference_releases()`), and the note under the numbers
   names it, with the release the other tabs use when that one is newer.
-- **The tab in plain words:** every number says what it counts, with the dates of the pair
+- **Gaps filled in plain words:** every number says what it counts, with the dates of the pair
   ("new species–cell combinations", "species new to the data", "cells with their first
   records", recording depth against a bar of N records). Dates read "1 January 2024". The
   manual's section follows the same wording.
