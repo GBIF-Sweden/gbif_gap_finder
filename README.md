@@ -405,7 +405,9 @@ it as `ghcr.io/gbif-sweden/gap-finder:test` and `:test-<commit>`, for the test s
 app reports `test-<commit>` as its version. It never moves `latest` and does not touch
 `CITATION.cff`, so production is unaffected. `git push origin HEAD:test-server` sends the
 branch you are on (add `--force` when `test-server` holds another branch's history); the
-server then pulls `:test` again.
+server then pulls `:test` again. Run it there with `-e GAP_FINDER_ENV_LABEL="Test server"`
+(see *Runtime environment*), so that its pages carry an orange strip and frame and cannot
+be mistaken for the public instance.
 
 **Dependency image** (`.github/workflows/build-deps-image.yml`, job `deps`): the system
 libraries and the R packages of `renv.lock` are built separately and pushed as
@@ -448,6 +450,8 @@ by hand on that branch (Actions → *Build deps image* → Run workflow → Use 
 | `GBIF_GAP_COUNTRY` | baked at build | Selects the bundle at `data/{CC}/shiny_data.rds` |
 | `GAP_FINDER_VERSION` | baked at build | Shown in the About panel; `dev` when unset |
 | `GAP_FINDER_BASEMAP` | `Esri.WorldGrayCanvas` | Any `leaflet.providers` name. An unknown name warns and falls back rather than rendering a blank map. Do not use a `CartoDB.*` provider: CARTO raster basemaps now require an API key and render an "API KEY REQUIRED" watermark |
+| `GAP_FINDER_ENV_LABEL` | empty | Marks a test or staging server: a strip with this text (for example `Test server`) above the header, a frame round the window and the text at the start of the browser-tab title. Leave it empty on the public instance: the image check and the weekly status expect the title to start with “GBIF Gap Finder” |
+| `GAP_FINDER_ENV_COLOUR` | `#c2410c` (orange) | Colour of that strip and frame: a hex code or an R colour name (`GAP_FINDER_ENV_COLOR` works too). The strip text is white or near-black, whichever contrasts more; a colour that leaves less than 4.5:1 logs a warning at start |
 | `GAP_FINDER_SHOW_GAPS_FILLED` | `true` | `false` hides the **Gaps filled** numbers: the “See how the gaps have filled” sections on the Spatial, Taxonomic, Concern, Temporal and Publishers tabs, the Overview card and their explanation on Data & sources. The closure data stays in the bundle either way. `Rscript tools/preview_gaps_filled.R` shows them locally, on the shipped bundle plus the tables of script 14 |
 
 Run it locally:
@@ -455,6 +459,9 @@ Run it locally:
 ```bash
 docker run --rm -p 3838:3838 ghcr.io/gbif-sweden/gap-finder:latest
 # then open http://localhost:3838
+
+# the test image, marked as such
+docker run --rm -p 3838:3838 -e GAP_FINDER_ENV_LABEL="Test server" ghcr.io/gbif-sweden/gap-finder:test
 ```
 
 **The last hop is manual and lives outside this repo.** The public instance at

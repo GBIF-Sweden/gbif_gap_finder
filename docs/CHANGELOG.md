@@ -1,5 +1,15 @@
 # gbif_gap_finder — Changelog
 
+## Unreleased — A marker for test servers
+
+- **`GAP_FINDER_ENV_LABEL`** (for example `Test server`) puts a strip with that text above
+  the header, a frame of the same colour round the window and the text at the start of the
+  browser-tab title, so that a test or staging server cannot be mistaken for the public
+  instance. Orange by default; `GAP_FINDER_ENV_COLOUR` takes a hex code or an R colour
+  name, and the strip text turns white or near-black, whichever contrasts more. Unset, as
+  on the public instance, the app looks as before. It is read when the app starts
+  (`docker run -e …`), so the Dockerfile, and with it the dependency image, stays the same.
+
 ## Unreleased — Data on the July cube with Dyntaxa 2026-10-31
 
 - `provenance/upstream_versions_SE.yml` records Dyntaxa 2026-10-31, the release the data is

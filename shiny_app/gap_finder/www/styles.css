@@ -233,6 +233,52 @@ body {
 }
 
 /* ---------------------------------------------------------------------------
+   INSTANCE MARKER
+   A test or staging server (GAP_FINDER_ENV_LABEL) shows a strip above the
+   header and a frame round the window, so it cannot be mistaken for the public
+   instance. app.R sets --env-colour and --env-text on both elements.
+   --------------------------------------------------------------------------- */
+.env-banner {
+  background: var(--env-colour);
+  color: var(--env-text);
+  margin: 0 -15px;
+  padding: 0.4rem 2rem;
+  font-size: 0.95rem;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.env-banner strong {
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.env-banner a,
+.env-banner a:hover,
+.env-banner a:focus {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.env-banner a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.env-banner + .main-header {
+  margin-top: 0;
+}
+
+.env-frame {
+  position: fixed;
+  inset: 0;
+  border: 4px solid var(--env-colour);
+  pointer-events: none;
+  z-index: 2000;
+}
+
+/* ---------------------------------------------------------------------------
    CARDS
    --------------------------------------------------------------------------- */
 .card {

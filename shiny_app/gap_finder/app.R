@@ -192,12 +192,71 @@ GAP_FINDER_VERSION_LABEL <- if (grepl("^v?[0-9]", GAP_FINDER_VERSION)) {
   GAP_FINDER_VERSION
 }
 
+# Instance marker for a test or staging server. GAP_FINDER_ENV_LABEL (for
+# example "Test server") shows a coloured strip with that label above the
+# header, a frame of the same colour round the window and the label at the start
+# of the browser-tab title, so that the server cannot be mistaken for the public
+# instance. Unset or empty, as on the public instance, shows none of it.
+# GAP_FINDER_ENV_COLOUR (or GAP_FINDER_ENV_COLOR) sets the colour: a hex code
+# such as #1d6048 or an R colour name such as darkgreen. The strip text is white
+# or near-black, whichever contrasts more with it.
+env_marker_colour <- function(x, default = "#c2410c", warn = TRUE) {
+  x <- trimws(x)
+  if (grepl("^#[0-9A-Fa-f]{3}$", x)) {
+    x <- paste0("#", paste(rep(strsplit(substring(x, 2), "")[[1]], each = 2), collapse = ""))
+  }
+  if (!nzchar(x)) return(default)
+  if (!grepl("^#[0-9A-Fa-f]{6}$", x) && !(tolower(x) %in% grDevices::colors())) {
+    if (warn) warning("GAP_FINDER_ENV_COLOUR \"", x, "\" is neither a hex code such as ",
+                      "#1d6048 nor an R colour name; the marker uses ", default, ".",
+                      call. = FALSE)
+    return(default)
+  }
+  m <- grDevices::col2rgb(tolower(x))
+  grDevices::rgb(m[1], m[2], m[3], maxColorValue = 255)
+}
+# Text colour of the strip: white or the app's text colour, whichever has the
+# higher WCAG contrast against the marker colour.
+env_marker_text <- function(colour, dark = "#2d2d2d") {
+  lum <- function(h) {
+    v <- grDevices::col2rgb(h)[, 1] / 255
+    v <- ifelse(v <= 0.03928, v / 12.92, ((v + 0.055) / 1.055)^2.4)
+    sum(c(0.2126, 0.7152, 0.0722) * v)
+  }
+  ratio <- function(a, b) (max(a, b) + 0.05) / (min(a, b) + 0.05)
+  r <- c(ratio(lum(colour), 1), ratio(lum(colour), lum(dark)))
+  list(text = c("#ffffff", dark)[which.max(r)], contrast = max(r))
+}
+GAP_FINDER_ENV_LABEL  <- trimws(Sys.getenv("GAP_FINDER_ENV_LABEL"))
+GAP_FINDER_ENV_COLOUR <- env_marker_colour(
+  Sys.getenv("GAP_FINDER_ENV_COLOUR", Sys.getenv("GAP_FINDER_ENV_COLOR")),
+  warn = nzchar(GAP_FINDER_ENV_LABEL))
+GAP_FINDER_ENV_TEXT <- env_marker_text(GAP_FINDER_ENV_COLOUR)
+if (nzchar(GAP_FINDER_ENV_LABEL) && GAP_FINDER_ENV_TEXT$contrast < 4.5) {
+  warning("GAP_FINDER_ENV_COLOUR ", GAP_FINDER_ENV_COLOUR, " gives the strip text a ",
+          "contrast of ", sprintf("%.1f", GAP_FINDER_ENV_TEXT$contrast), ":1; a darker ",
+          "or lighter colour reaches the 4.5:1 that WCAG asks for.", call. = FALSE)
+}
+
 # Public address, contact and policy links of this instance (GBIF Sweden), shown
 # in the Overview citation card and in the footer on every tab.
 APP_URL           <- "https://gbif.se/gap-finder/"
 REPO_URL          <- "https://github.com/GBIF-Sweden/gbif_gap_finder"
 CONTACT_EMAIL     <- "gbif@nrm.se"
 ACCESSIBILITY_URL <- "https://www.gbif.se/accessibility/"
+
+# Strip and frame of the instance marker (see GAP_FINDER_ENV_LABEL); NULL on the
+# public instance.
+env_marker_ui <- function() {
+  if (!nzchar(GAP_FINDER_ENV_LABEL)) return(NULL)
+  vars <- sprintf("--env-colour: %s; --env-text: %s;",
+                  GAP_FINDER_ENV_COLOUR, GAP_FINDER_ENV_TEXT$text)
+  tagList(
+    div(class = "env-frame", style = vars, `aria-hidden` = "true"),
+    div(class = "env-banner", style = vars,
+      tags$strong(GAP_FINDER_ENV_LABEL), " \u00b7 The public Gap Finder is at ",
+      tags$a(href = APP_URL, sub("/$", "", sub("^https?://", "", APP_URL)))))
+}
 
 # The DATA snapshot date — when GBIF cut the cube — is a different fact from the
 # CODE version above, and from metadata$created_at, which is only when this
@@ -1926,7 +1985,9 @@ ui <- fluidPage(
   lang = "en",
 
   tags$head(
-    tags$title(if (nchar(country_name) > 0) paste0("GBIF Gap Finder \u2014 ", country_name) else "GBIF Gap Finder"),
+    tags$title(paste0(
+      if (nzchar(GAP_FINDER_ENV_LABEL)) paste0(GAP_FINDER_ENV_LABEL, " \u00b7 "),
+      if (nchar(country_name) > 0) paste0("GBIF Gap Finder \u2014 ", country_name) else "GBIF Gap Finder")),
     tags$link(rel = "stylesheet", type = "text/css", href = "styles.css"),
     # A DataTables scroll area holds no focusable element, so keyboard users
     # could not scroll it; make it focusable.
@@ -1955,6 +2016,8 @@ ui <- fluidPage(
       "  });",
       "});")))
   ),
+
+  env_marker_ui(),
 
   # Header
   div(class = "main-header",
